@@ -3,6 +3,18 @@ plugins {
     id 'com.google.gms.google-services'
 }
 
+// Read project ID safely from gradle.properties or google-services.json so forks work without editing code.
+def configuredProjectId = (findProperty('firebaseProjectId') ?: '').toString().trim()
+if (!configuredProjectId) {
+    def gsFile = file('google-services.json')
+    if (gsFile.exists()) {
+        def parsed = new groovy.json.JsonSlurper().parse(gsFile)
+        configuredProjectId = (parsed?.project_info?.project_id ?: '').toString().trim()
+    }
+}
+def configuredInviteHost = (findProperty('inviteHost') ?: (configuredProjectId ? "${configuredProjectId}.web.app" : 'splitledger-35b74.web.app')).toString().trim()
+def enableAppCheck = (findProperty('enableAppCheck') ?: 'false').toString().equalsIgnoreCase('true')
+
 android {
     useLibrary 'android.test.runner', false
     useLibrary 'android.test.base', false
@@ -13,9 +25,12 @@ android {
         applicationId 'com.splitledger.app'
         minSdk 24
         targetSdk 35
-        versionCode 8
-        versionName '1.6.0'
+        versionCode 9
+        versionName '1.6.1'
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        buildConfigField 'String', 'FIREBASE_PROJECT_ID', "\"${configuredProjectId.replace('"', '')}\""
+        buildConfigField 'String', 'INVITE_HOST', "\"${configuredInviteHost.replace('"', '')}\""
+        buildConfigField 'boolean', 'APP_CHECK_ENABLED', "${enableAppCheck}"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -31,6 +46,12 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:34.10.0')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-firestore'
+    implementation 'com.google.android.gms:play-services-auth:20.7.0'
+    implementation 'com.google.android.gms:play-services-fido:20.1.0'
+    if (enableAppCheck) {
+        releaseImplementation 'com.google.firebase:firebase-appcheck-playintegrity'
+        debugImplementation 'com.google.firebase:firebase-appcheck-debug'
+    }
     implementation 'androidx.work:work-runtime:2.10.1'
     implementation 'com.google.guava:guava:33.3.1-android'
     testImplementation 'junit:junit:4.13.2'

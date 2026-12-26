@@ -114,5 +114,41 @@ test('seven-member group and allocation limit is enforced',async()=>{
  await env.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),'groups/home'),{...group(),memberIds:names,memberProfiles:Object.fromEntries(names.map(n=>[n,profile(n)])),createdAt:Timestamp.now(),updatedAt:Timestamp.now()});});
  const splits=names.map((n,i)=>({userId:n,paid:i===0?700:0,owed:100}));await assertSucceeds(add(db('alice'),expense({cents:700,personIds:names,splits})));
  await assertSucceeds(removeEntry('alice'));await assertSucceeds(restoreEntry('alice'));
- await setDoc(doc(db('alice'),'invites/i1'),invitation({email:'eve@example.com'}));await assertFails(accept(db('eve'),'i1','eve'));
+ await assertFails(setDoc(doc(db('alice'),'invites/i1'),invitation({email:'eve@example.com'})));
+ await env.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),'invites/i1'),{...invitation({email:'eve@example.com'}),createdAt:Timestamp.now(),updatedAt:Timestamp.now()});});
+ await assertFails(accept(db('eve'),'i1','eve'));
+});
+test('private /users/{uid} profiles enforce strict UID ownership and validation',async()=>{
+ const a=db('alice'),b=db('bob');
+ await assertSucceeds(setDoc(doc(a,'users/alice'),{...profile('alice'),updatedAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(doc(a,'users/alice')));
+ await assertFails(getDoc(doc(b,'users/alice')));
+ await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'users/alice')));
+ await assertFails(getDoc(doc(db('alice',false),'users/alice')));
+ await assertFails(setDoc(doc(b,'users/alice'),{...profile('alice'),updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(a,'users/alice'),{...profile('alice'),email:'forged@example.com',updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(a,'users/alice'),{...profile('alice'),role:'admin',updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(a,'users/alice'),{...profile('alice'),name:'x'.repeat(61),updatedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(a,'users/alice'),{name:'Alice Updated',updatedAt:serverTimestamp()}));
+ await assertFails(deleteDoc(doc(b,'users/alice')));
+ await assertSucceeds(deleteDoc(doc(a,'users/alice')));
+});
+test('group members can update only their own display name with a revision bump',async()=>{
+ await members();const a=db('alice'),b=db('bob');
+ await assertSucceeds(updateDoc(doc(a,'groups/home'),{'memberProfiles.alice.name':'Alice New',revision:increment(1),updatedAt:serverTimestamp()}));
+ const updated=(await getDoc(doc(a,'groups/home'))).data();
+ assert.equal(updated.memberProfiles.alice.name,'Alice New');
+ assert.equal(updated.memberProfiles.bob.name,'BOB');
+ await assertFails(updateDoc(doc(a,'groups/home'),{'memberProfiles.alice.name':'NoRev'}));
+ await assertFails(updateDoc(doc(a,'groups/home'),{'memberProfiles.alice.email':'other@example.com',revision:increment(1),updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(a,'groups/home'),{'memberProfiles.alice.id':'bob',revision:increment(1),updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(b,'groups/home'),{'memberProfiles.alice.name':'Hacked',revision:increment(1),updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(db('eve'),'groups/home'),{'memberProfiles.eve.name':'Outsider',revision:increment(1),updatedAt:serverTimestamp()}));
+});
+test('verified tokens missing email claim are denied cleanly',async()=>{
+ const noEmail=env.authenticatedContext('alice',{email_verified:true}).firestore();
+ await seed();
+ await assertFails(getDoc(doc(noEmail,'groups/home')));
+ await assertFails(setDoc(doc(noEmail,'users/alice'),{...profile('alice'),updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(noEmail,'invites/i-no-mail'),invitation()));
 });

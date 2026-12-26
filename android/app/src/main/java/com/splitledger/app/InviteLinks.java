@@ -5,7 +5,7 @@ import java.net.URLEncoder;
 
 /** Invitation content and strict link parsing, independent of Android UI classes. */
 final class InviteLinks {
-    static final String HOST="splitledger-35b74.web.app";
+    static final String HOST=BuildConfig.INVITE_HOST;
     static final String BASE="https://"+HOST;
     static boolean validCode(String value){return value!=null&&value.matches("[a-f0-9]{32}");}
     static String appLink(String id){if(!validCode(id))throw new IllegalArgumentException("Invalid invitation code.");return "splitledger://invite/"+id;}

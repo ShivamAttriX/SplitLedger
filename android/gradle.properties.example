@@ -1,0 +1,11 @@
+# Copy desired overrides into android/gradle.properties (or pass via -P flags).
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+
+# Optional: override project ID / invite link host (auto-detected from google-services.json if omitted).
+# firebaseProjectId=YOUR_FIREBASE_PROJECT_ID
+# inviteHost=YOUR_FIREBASE_PROJECT_ID.web.app
+
+# Optional: set to true after adding SHA-256 and enabling App Check in Firebase Console.
+# Requires network access once to download firebase-appcheck dependencies.
+# enableAppCheck=true

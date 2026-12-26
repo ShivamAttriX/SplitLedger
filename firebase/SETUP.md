@@ -1,24 +1,65 @@
-# Finish connecting your Firebase project
+# Firebase Setup & Self-Hosting Guide
 
-The Android app is configured for **splitledger-35b74** and package **com.splitledger.app**. Its configuration is in `android/app/google-services.json`. No custom server address, Resend account, or service-account key is needed. Public invite/download links use Firebase Hosting; see [Invitation setup](INVITATIONS.md).
+SplitLedger connects directly to **Firebase Authentication** and **Cloud Firestore** with no custom backend required. All authorization is enforced server-side by `firebase/firestore.rules` using **Firebase Auth UIDs** and verified email claims—never by client-side checks alone.
 
-## 1. Enable account sign-in
+Use this guide either to finish configuring your existing project or when **forking SplitLedger** with your own Firebase project.
 
-In [Firebase Console](https://console.firebase.google.com/project/splitledger-35b74/authentication/providers), open **Authentication → Sign-in method → Email/Password**. Enable **Email/Password** and save. The app uses passwords and Firebase verification links, not passwordless email links or six-digit codes.
+---
 
-## 2. Create Firestore if necessary
+## Quick Start for Forks (Zero Code Edits)
 
-Open **Databases and storage → Firestore**. Create a **Standard edition** database with database ID **(default)**, choose your preferred location, and select **Production mode**. The existing Realtime Database is not used by this version.
+1. Create a Firebase project in the [Firebase Console](https://console.firebase.google.com/).
+2. Register an Android app with package name **`com.splitledger.app`** (or update `applicationId` in `android/app/build.gradle`).
+3. Download your project's **`google-services.json`** and place it at:
+   ```text
+   android/app/google-services.json
+   ```
+   *(A safe placeholder template is provided at [android/app/google-services.json.example](../android/app/google-services.json.example).)*
+4. Copy [firebase/.firebaserc.example](.firebaserc.example) to `firebase/.firebaserc` and replace `YOUR_FIREBASE_PROJECT_ID` with your project ID.
+5. *(Optional)* Copy [android/gradle.properties.example](../android/gradle.properties.example) to override `firebaseProjectId`, `inviteHost`, or `enableAppCheck`. By default, `build.gradle` auto-reads `project_id` directly from `google-services.json`.
 
-## 3. Publish the access rules
+> **Never commit** `android/signing/`, `*.jks`, `*.keystore`, `store-password.txt`, `serviceAccount*.json`, `*firebase-adminsdk*.json`, or `.env` files. All of these are blocked by `.gitignore`.
 
-1. Open **Firestore → Rules** in your Firebase project.
-2. Open `firebase/firestore.rules` from this workspace and copy the entire file.
-3. Replace the console's rules with that text, then click **Publish**.
+---
 
-The app cannot read or save group data until these rules are published. Keep them as supplied; they require verified email, limit group access to accepted members, check expense totals, and protect membership changes. The project supports up to **seven members per group**, matching this personal app's intended use.
+## 1. Enable Authentication Providers
 
-If you prefer the command line, with Node.js 22+ and Firebase CLI installed locally:
+In **Firebase Console → Authentication → Sign-in method**:
+
+### Email / Password
+- Enable **Email/Password** and save.
+- Keep **Email enumeration protection** enabled in **Authentication → Settings → User actions** (SplitLedger's UI also merges invalid-credential / unknown-user errors to prevent account enumeration).
+
+### Google Sign-In
+1. Enable **Google** and choose your project support email.
+2. Add your app's **SHA-1** and **SHA-256** signing fingerprints in **Project Settings → Your apps → Android app**:
+   - **Release keystore SHA-1 / SHA-256** (from your local `android/signing/splitledger-release.jks`):
+     ```powershell
+     keytool -list -v -keystore android/signing/splitledger-release.jks -alias splitledger
+     ```
+   - **Debug keystore SHA-1** (for local Android Studio testing):
+     ```powershell
+     keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias androiddebugkey -storepass android
+     ```
+3. **Re-download `google-services.json`** into `android/app/` (it must include an `oauth_client` entry with `client_type: 3` so Gradle generates `default_web_client_id`).
+4. Rebuild the app. The **Continue with Google** button activates automatically without any code changes.
+
+---
+
+## 2. Create Cloud Firestore
+
+Open **Build → Firestore Database**:
+1. Create a **Standard edition** database with ID **`(default)`**.
+2. Choose your region and start in **Production mode** (locked down by default).
+
+---
+
+## 3. Publish Hardened Firestore Security Rules
+
+1. Open **Firestore Database → Rules**.
+2. Copy the entire contents of **[firebase/firestore.rules](firestore.rules)** and click **Publish**.
+
+Or deploy via Firebase CLI (requires Node.js 22+ and JDK 17+):
 
 ```powershell
 cd firebase
@@ -27,31 +68,56 @@ npx firebase login
 npm run deploy:rules
 ```
 
-Only Firestore rules and indexes are deployed by this command. The supplied `google-services.json` identifies the project but does not grant administrator access to publish rules. No authenticated Firebase CLI account was available during this integration, so the live rules have not been published automatically.
+### What the rules enforce
+- **UID-first identity**: Ownership, membership, authorship, and deletions always check `request.auth.uid`.
+- **Verified email claim**: Every access requires `request.auth != null && request.auth.token.email_verified == true` and a valid string `email` claim.
+- **Private user isolation (`/users/{userId}`)**: Users can only read, write, or delete their own `/users/{uid}` document.
+- **Strict group isolation (`/groups/{groupId}`)**: Non-members cannot read or list groups, expenses, or trash. Membership can only be added atomically via a valid, unexpired, email-addressed invitation.
+- **Own-profile-only updates**: Group members can update **only their own** `memberProfiles.<uid>` display name—never another member's profile, email, UID, currency, or `ownerId`.
+- **Conserved expense math & revision locking**: Expenses enforce integer-cent totals, unique group members, valid dates, atomic group revision bumps, and payer-authenticated settlements.
+- **Recoverable deletion**: Deletions atomically archive an exact copy to `trash/` for 30 days; only the original creator or group owner can delete or restore.
+- **Default deny**: Everything else matches `allow read, write: if false;`.
 
-## 4. Install and use the updated APK
+---
 
-Install `dist/SplitLedger-1.5.0.apk`. It uses the same package and release signing key as the earlier app, with a higher version code. It can update the previous signed release. A previously installed debug build uses a different key; uninstall that build before installing the signed release if Android reports a signature conflict.
+## 4. Enable Firebase App Check (Recommended for Production)
 
-1. Create an account using your name, email, and a password of at least eight characters.
-2. Open the verification link in Firebase's email, return to the app, and tap **I've verified my email**. Check spam if the message is missing.
-3. Create a group and tap **Invite someone by email**.
-4. Enter your friend's address and tap **Create invitation & open email**. The invitation is saved in Firebase; your email app opens a draft that you send yourself. The app does not claim an email was sent automatically.
-5. Share the APK with your friend. They sign up with the invited email, verify it, open **Friends**, and accept the invitation.
-6. Expenses and invitations refresh automatically while the app is open. **Refresh** is also available. A previously saved copy can be read offline; saving changes requires internet access.
+App Check blocks unauthorized scripts and modified clients from hitting your Firebase Auth & Firestore quotas.
 
-Firebase sends account verification and password-reset emails. Group invitations use your phone's email app, so there is no separate invitation-email provider or Cloud Function to configure.
+1. In **Firebase Console → Build → App Check**, register your Android app with **Play Integrity** using your release keystore's **SHA-256** fingerprint.
+2. Build with `-PenableAppCheck=true` (or set `enableAppCheck=true` in `android/gradle.properties`):
+   ```powershell
+   cd android
+   .\gradlew.bat assembleRelease -PenableAppCheck=true
+   ```
+   *(The first build with `enableAppCheck=true` requires internet access to download `firebase-appcheck-playintegrity` and `firebase-appcheck-debug`.)*
+3. For debug builds, copy the debug token printed in Logcat and add it under **App Check → Apps → Manage debug tokens**.
+4. Monitor metrics first in App Check, then switch Firestore and Auth to **Enforce**.
 
-## What's verified
+---
 
-Firestore access rules are tested against an isolated local demo project, including outsider rejection, invitation acceptance, protection against unauthorized membership changes, expense total checks, settlements, deletion permissions and seven-person allocations. JVM tests exercise integer-cent split calculations. These tests do not create accounts or send emails in your live Firebase project. See `checks/firebase-validation.md` for build results and remaining verification limits.
+## 5. Invitations & Hosting (Optional)
 
-## Developer checks
+See [firebase/INVITATIONS.md](INVITATIONS.md) for optional Firebase Hosting setup enabling clickable `https://<project>.web.app/invite/<code>` join links and APK download hosting.
+
+---
+
+## 6. Security & Unit Tests
+
+Run all checks locally (emulator tests use an isolated `demo-splitledger` project and never touch production data):
 
 ```powershell
+# Android unit & security tests
+cd android
+.\gradlew.bat testDebugUnitTest lintDebug
+
+# Firestore Security Rules emulator tests
 cd firebase
 npm ci
 npm test
 ```
 
-The Firebase 14 CLI used by the local emulator suite runs with JDK 17. Emulator tests use `demo-splitledger` and never the live project. Upgrading Firebase CLI to version 15 or later may require a newer Java runtime.
+## Notes
+- Existing `splitledger-35b74` user accounts, groups, expenses, and invites remain **100% compatible** with zero data migration required.
+- In-app **Account → App lock (PIN / Biometrics)** protects access on unlocked phones using Android's system credential prompt (`KeyguardManager`).
+- In-app **Account → Delete account** requires recent re-authentication (password or Google) before removing the user's login and private `/users/{uid}` profile.

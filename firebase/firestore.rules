@@ -1,8 +1,83 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID (private to document owner)
+// Fields:
+//   - id: string (required, immutable == request.auth.uid) - owner UID
+//   - name: string (required, 1..60 chars) - display name
+//   - email: string (required, == request.auth.token.email.lower()) - verified email (PII)
+//   - updatedAt: timestamp (required, == request.time) - last update time
+//
+// Collection: groups/{groupId}
+// Document ID: opaque group ID (no '/', not '.' or '..')
+// Fields:
+//   - name: string (required, 1..80 chars) - group name
+//   - currency: string (required, INR|USD|EUR|GBP|CAD|AUD|SGD) - currency code
+//   - ownerId: string (required, immutable, 1..128 chars, == creator UID) - group owner
+//   - memberIds: list<string> (required, 1..7 unique UIDs) - member list
+//   - memberProfiles: map<uid, {id, name, email}> (required, keys == memberIds) - denormalized profiles
+//   - revision: int (required, >= 0, increments by 1 on every update) - concurrency version
+//   - lastInviteId: string (required, <= 128 chars, '' on create) - invite used for last join
+//   - createdAt: timestamp (required, immutable, == request.time on create) - creation time
+//   - updatedAt: timestamp (required, == request.time) - last update time
+//
+// Subcollection: groups/{groupId}/expenses/{expenseId}
+// Document ID: opaque expense ID (immutable; deleted only into trash atomically)
+// Fields:
+//   - groupId: string (required, == parent groupId)
+//   - createdBy: string (required, non-empty == request.auth.uid)
+//   - description: string (required, 1..120 chars)
+//   - cents: int (required, 1..9999999999)
+//   - currency: string (required, == group.currency)
+//   - date: string (required, YYYY-MM-DD format; month 01-12, day 01-31 — calendar day logic validated client-side)
+//   - mode: string (required, equal|exact|percent|shares|payment)
+//   - personIds: list<string> (required, 1..7 unique UIDs in group.memberIds)
+//   - splits: list<{userId, paid, owed}> (required, matches personIds order; paid & owed sums == cents)
+//   - createdAt: timestamp (required, == request.time)
+//
+// Subcollection: groups/{groupId}/trash/{expenseId}
+// Document ID: matches deleted expense ID (immutable; deleted only on atomic restore within 30 days)
+// Fields:
+//   - expense: map (required, exact copy of deleted expense)
+//   - deletedAt: timestamp (required, == request.time)
+//   - deletedBy: string (required, == request.auth.uid)
+//
+// Collection: invites/{inviteId}
+// Document ID: opaque invite ID (no deletion; status transitions pending -> accepted|declined|cancelled)
+// Fields:
+//   - groupId: string (required, immutable, 1..128 chars, no '/', not '.' or '..')
+//   - groupName: string (required, immutable, == group.name on create)
+//   - email: string (required, immutable, lowercase email, 1..254 chars, != sender email)
+//   - createdBy: string (required, immutable, == sender UID)
+//   - status: string (required, pending|accepted|declined|cancelled)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//   - expiresAt: timestamp (required, > request.time && <= request.time + 8d on create/resend)
+//   - acceptedBy: string (required, '' unless accepted, == request.auth.uid on accept)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function hasEmail() {
+      return 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+    function verified() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && hasEmail();
+    }
     function myEmail() { return request.auth.token.email.lower(); }
+    function validId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128
+        && id.matches('^[^/]+$') && id != '.' && id != '..';
+    }
     function groupPath(id) { return /databases/$(database)/documents/groups/$(id); }
     function invitePath(id) { return /databases/$(database)/documents/invites/$(id); }
     function expensePath(groupId,id) { return /databases/$(database)/documents/groups/$(groupId)/expenses/$(id); }
@@ -16,29 +91,60 @@ service cloud.firestore {
         && p.id == request.auth.uid && p.email == myEmail()
         && p.name is string && p.name.size() > 0 && p.name.size() <= 60;
     }
+
+    // Private per-user profile (contains PII; readable, writable, and deletable only by the owner).
+    match /users/{userId} {
+      function validUserProfile(u) {
+        return u.keys().hasOnly(['id','name','email','updatedAt'])
+          && u.id == request.auth.uid
+          && u.email == myEmail()
+          && u.name is string && u.name.size() > 0 && u.name.size() <= 60
+          && u.updatedAt == request.time;
+      }
+      allow read: if verified() && request.auth.uid == userId;
+      allow create, update: if verified() && request.auth.uid == userId && validUserProfile(request.resource.data);
+      allow delete: if verified() && request.auth.uid == userId;
+    }
+
     match /groups/{groupId} {
       function validGroup(g) {
         return g.keys().hasOnly(['name','currency','ownerId','memberIds','memberProfiles','revision','lastInviteId','createdAt','updatedAt'])
           && g.name is string && g.name.size() > 0 && g.name.size() <= 80
           && g.currency in ['INR','USD','EUR','GBP','CAD','AUD','SGD']
+          && g.ownerId is string && g.ownerId.size() > 0 && g.ownerId.size() <= 128
           && g.memberIds is list && g.memberIds.size() > 0 && g.memberIds.size() <= 7
           && g.memberIds.toSet().size() == g.memberIds.size()
           && g.memberProfiles is map && g.memberProfiles.keys().toSet() == g.memberIds.toSet()
-          && g.revision is int && g.revision >= 0 && g.updatedAt == request.time;
+          && g.revision is int && g.revision >= 0
+          && g.lastInviteId is string && g.lastInviteId.size() <= 128
+          && g.createdAt is timestamp && g.updatedAt == request.time;
+      }
+      function matchesPendingAcceptedInvite(inviteId) {
+        let invite = get(invitePath(inviteId)).data;
+        let accepted = getAfter(invitePath(inviteId)).data;
+        return invite.groupId == groupId && invite.email == myEmail()
+          && invite.status == 'pending' && invite.expiresAt > request.time
+          && accepted.status == 'accepted' && accepted.acceptedBy == request.auth.uid;
       }
       function joinsViaInvitation() {
         let old = resource.data;
         let next = request.resource.data;
-        let invite = get(invitePath(next.lastInviteId)).data;
-        let accepted = getAfter(invitePath(next.lastInviteId)).data;
-        return !(request.auth.uid in old.memberIds)
+        return validId(next.lastInviteId)
+          && !(request.auth.uid in old.memberIds)
           && next.memberIds == old.memberIds.concat([request.auth.uid])
           && next.memberProfiles.diff(old.memberProfiles).affectedKeys().hasOnly([request.auth.uid])
           && ownProfile(next.memberProfiles[request.auth.uid])
-          && invite.groupId == groupId && invite.email == myEmail()
-          && invite.status == 'pending' && invite.expiresAt > request.time
-          && accepted.status == 'accepted' && accepted.acceptedBy == request.auth.uid
-          && next.diff(old).affectedKeys().hasOnly(['memberIds','memberProfiles','lastInviteId','revision','updatedAt']);
+          && next.diff(old).affectedKeys().hasOnly(['memberIds','memberProfiles','lastInviteId','revision','updatedAt'])
+          && matchesPendingAcceptedInvite(next.lastInviteId);
+      }
+      function updatesOwnProfile() {
+        let old = resource.data;
+        let next = request.resource.data;
+        return request.auth.uid in old.memberIds
+          && next.diff(old).affectedKeys().hasOnly(['memberProfiles','revision','updatedAt'])
+          && next.memberProfiles is map
+          && next.memberProfiles.diff(old.memberProfiles).affectedKeys().hasOnly([request.auth.uid])
+          && ownProfile(next.memberProfiles[request.auth.uid]);
       }
       allow get: if verified() && (!exists(groupPath(groupId)) || request.auth.uid in resource.data.memberIds);
       allow list: if verified() && request.auth.uid in resource.data.memberIds;
@@ -48,44 +154,65 @@ service cloud.firestore {
         && ownProfile(request.resource.data.memberProfiles[request.auth.uid])
         && request.resource.data.revision == 0 && request.resource.data.lastInviteId == ''
         && request.resource.data.createdAt == request.time;
-      allow update: if verified() && request.resource.data.revision is int
-        && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.updatedAt == request.time
+      allow update: if verified() && validGroup(request.resource.data)
+        && resource.data.revision is int
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.updatedAt == request.time
         && ((request.auth.uid in resource.data.memberIds
              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revision','updatedAt']))
-            || (validGroup(request.resource.data) && joinsViaInvitation()));
+            || joinsViaInvitation()
+            || updatesOwnProfile());
       allow delete: if false;
 
       match /expenses/{expenseId} {
-        function entry() { return request.resource.data; }
-        function splitValue(s, person, cents) {
-          return s.keys().hasOnly(['userId','paid','owed']) && s.userId == person
+        function splitOk(s, person, cents) {
+          return s is map && s.keys().hasOnly(['userId','paid','owed'])
+            && s.userId == person
             && s.paid is int && s.paid >= 0 && s.paid <= cents
             && s.owed is int && s.owed >= 0 && s.owed <= cents;
         }
-        function validSplit(e, n) {
-          return n >= e.splits.size() || splitValue(e.splits[n], e.personIds[n], e.cents);
+        function validAllocations(s, p, n, c) {
+          return (n == 1 && splitOk(s[0], p[0], c)
+              && s[0].paid == c && s[0].owed == c)
+            || (n == 2 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c)
+              && s[0].paid + s[1].paid == c && s[0].owed + s[1].owed == c)
+            || (n == 3 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c) && splitOk(s[2], p[2], c)
+              && s[0].paid + s[1].paid + s[2].paid == c
+              && s[0].owed + s[1].owed + s[2].owed == c)
+            || (n == 4 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c) && splitOk(s[2], p[2], c) && splitOk(s[3], p[3], c)
+              && s[0].paid + s[1].paid + s[2].paid + s[3].paid == c
+              && s[0].owed + s[1].owed + s[2].owed + s[3].owed == c)
+            || (n == 5 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c) && splitOk(s[2], p[2], c) && splitOk(s[3], p[3], c) && splitOk(s[4], p[4], c)
+              && s[0].paid + s[1].paid + s[2].paid + s[3].paid + s[4].paid == c
+              && s[0].owed + s[1].owed + s[2].owed + s[3].owed + s[4].owed == c)
+            || (n == 6 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c) && splitOk(s[2], p[2], c) && splitOk(s[3], p[3], c) && splitOk(s[4], p[4], c) && splitOk(s[5], p[5], c)
+              && s[0].paid + s[1].paid + s[2].paid + s[3].paid + s[4].paid + s[5].paid == c
+              && s[0].owed + s[1].owed + s[2].owed + s[3].owed + s[4].owed + s[5].owed == c)
+            || (n == 7 && splitOk(s[0], p[0], c) && splitOk(s[1], p[1], c) && splitOk(s[2], p[2], c) && splitOk(s[3], p[3], c) && splitOk(s[4], p[4], c) && splitOk(s[5], p[5], c) && splitOk(s[6], p[6], c)
+              && s[0].paid + s[1].paid + s[2].paid + s[3].paid + s[4].paid + s[5].paid + s[6].paid == c
+              && s[0].owed + s[1].owed + s[2].owed + s[3].owed + s[4].owed + s[5].owed + s[6].owed == c);
         }
-        function paid(e,n) { return n < e.splits.size() ? e.splits[n].paid : 0; }
-        function owed(e,n) { return n < e.splits.size() ? e.splits[n].owed : 0; }
         function validExpense(e) {
           let group = get(groupPath(groupId)).data;
+          let s = e.splits;
+          let p = e.personIds;
+          let c = e.cents;
           return e.keys().hasOnly(['groupId','createdBy','description','cents','currency','date','mode','personIds','splits','createdAt'])
-            && e.groupId == groupId && e.createdBy == request.auth.uid && e.createdAt == request.time
+            && e.groupId == groupId
+            && e.createdBy is string && e.createdBy.size() > 0 && e.createdBy == request.auth.uid
+            && e.createdAt == request.time
             && e.description is string && e.description.size() > 0 && e.description.size() <= 120
-            && e.cents is int && e.cents > 0 && e.cents <= 9999999999
-            && e.currency == group.currency && e.date is string && e.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && c is int && c > 0 && c <= 9999999999
+            && e.currency == group.currency
+            && e.date is string && e.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
             && e.mode in ['equal','exact','percent','shares','payment']
-            && e.splits is list && e.splits.size() > 0 && e.splits.size() <= 7
-            && e.personIds is list && e.personIds.size() == e.splits.size()
-            && e.personIds.toSet().size() == e.personIds.size() && group.memberIds.hasAll(e.personIds)
-            && validSplit(e,0) && validSplit(e,1) && validSplit(e,2) && validSplit(e,3) && validSplit(e,4)
-            && validSplit(e,5) && validSplit(e,6)
-            && paid(e,0)+paid(e,1)+paid(e,2)+paid(e,3)+paid(e,4)+paid(e,5)+paid(e,6) == e.cents
-            && owed(e,0)+owed(e,1)+owed(e,2)+owed(e,3)+owed(e,4)+owed(e,5)+owed(e,6) == e.cents
-            && (e.mode != 'payment' || (e.splits.size() == 2 && e.splits[0].userId == request.auth.uid
-                && e.splits[0].paid == e.cents && e.splits[0].owed == 0 && e.splits[1].paid == 0 && e.splits[1].owed == e.cents));
+            && s is list && s.size() > 0 && s.size() <= 7
+            && p is list && p.size() == s.size()
+            && p.toSet().size() == p.size() && group.memberIds.hasAll(p)
+            && validAllocations(s, p, s.size(), c)
+            && (e.mode != 'payment' || (s.size() == 2 && s[0].userId == request.auth.uid
+                && s[0].paid == c && s[0].owed == 0 && s[1].paid == 0 && s[1].owed == c));
         }
-        function bumpedRevision() { return getAfter(groupPath(groupId)).data.revision == get(groupPath(groupId)).data.revision + 1; }
         allow read: if member(groupId);
         function restoredOriginal() {
           let archived = get(trashPath(groupId,expenseId)).data;
@@ -94,10 +221,11 @@ service cloud.firestore {
             && get(groupPath(groupId)).data.memberIds.hasAll(archived.expense.personIds)
             && !existsAfter(trashPath(groupId,expenseId));
         }
-        allow create: if member(groupId) && bumpedRevision()
-          && ((!exists(trashPath(groupId,expenseId)) && validExpense(entry())) || restoredOriginal());
+        allow create: if member(groupId) && bumped(groupId)
+          && ((!exists(trashPath(groupId,expenseId)) && validExpense(request.resource.data))
+              || (exists(trashPath(groupId,expenseId)) && restoredOriginal()));
         allow update: if false;
-        allow delete: if member(groupId) && bumpedRevision() && manages(groupId,resource.data)
+        allow delete: if member(groupId) && bumped(groupId) && manages(groupId,resource.data)
           && !exists(trashPath(groupId,expenseId))
           && getAfter(trashPath(groupId,expenseId)).data.expense == resource.data
           && getAfter(trashPath(groupId,expenseId)).data.deletedAt == request.time
@@ -106,6 +234,7 @@ service cloud.firestore {
       match /trash/{expenseId} {
         allow read: if member(groupId);
         allow create: if member(groupId) && bumped(groupId)
+          && exists(expensePath(groupId,expenseId))
           && request.resource.data.keys().hasOnly(['expense','deletedAt','deletedBy'])
           && request.resource.data.expense == get(expensePath(groupId,expenseId)).data
           && manages(groupId,get(expensePath(groupId,expenseId)).data)
@@ -117,21 +246,35 @@ service cloud.firestore {
           && getAfter(expensePath(groupId,expenseId)).data == resource.data.expense;
       }
     }
+
     match /invites/{inviteId} {
       function party() { return verified() && (resource.data.createdBy == request.auth.uid || resource.data.email == myEmail()); }
       function eligibleExpiry() { return request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time && request.resource.data.expiresAt <= request.time + duration.value(8,'d'); }
+      function validInviteKeys(data) {
+        return data.size() == 9
+          && data.keys().hasOnly(['groupId','groupName','email','createdBy','status','createdAt','updatedAt','expiresAt','acceptedBy']);
+      }
+      function validInviteCreate() {
+        let data = request.resource.data;
+        let group = get(groupPath(data.groupId)).data;
+        return validInviteKeys(data)
+          && request.auth.uid in group.memberIds
+          && group.memberIds.size() < 7
+          && data.groupName == group.name
+          && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+          && data.email.matches('^[^\\s@]+@[^\\s@]+[.][^\\s@]+$')
+          && data.email == data.email.lower() && data.email != myEmail()
+          && data.createdBy == request.auth.uid && data.status == 'pending'
+          && data.acceptedBy == '' && data.createdAt == request.time
+          && data.updatedAt == request.time && eligibleExpiry();
+      }
       allow get: if verified() && (!exists(invitePath(inviteId)) || party());
       allow list: if party();
-      allow create: if verified() && member(request.resource.data.groupId)
-        && request.resource.data.keys().hasOnly(['groupId','groupName','email','createdBy','status','createdAt','updatedAt','expiresAt','acceptedBy'])
-        && request.resource.data.groupName == get(groupPath(request.resource.data.groupId)).data.name
-        && request.resource.data.email is string && request.resource.data.email.size() <= 254
-        && request.resource.data.email.matches('^[^ @]+@[^ @]+[.][^ @]+$')
-        && request.resource.data.email == request.resource.data.email.lower() && request.resource.data.email != myEmail()
-        && request.resource.data.createdBy == request.auth.uid && request.resource.data.status == 'pending'
-        && request.resource.data.acceptedBy == '' && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time && eligibleExpiry();
-      allow update: if party() && resource.data.status == 'pending' && request.resource.data.updatedAt == request.time
+      allow create: if verified()
+        && validId(request.resource.data.groupId)
+        && validInviteCreate();
+      allow update: if party() && validInviteKeys(request.resource.data)
+        && resource.data.status == 'pending' && request.resource.data.updatedAt == request.time
         && ((resource.data.createdBy == request.auth.uid
              && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) && request.resource.data.status == 'cancelled')
                  || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt','updatedAt']) && eligibleExpiry())))
@@ -139,11 +282,13 @@ service cloud.firestore {
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedBy','updatedAt'])
                 && ((request.resource.data.status == 'declined' && request.resource.data.acceptedBy == '')
                     || (request.resource.data.status == 'accepted' && request.resource.data.acceptedBy == request.auth.uid
+                        && validId(resource.data.groupId)
                         && !(request.auth.uid in get(groupPath(resource.data.groupId)).data.memberIds)
                         && request.auth.uid in getAfter(groupPath(resource.data.groupId)).data.memberIds
                         && getAfter(groupPath(resource.data.groupId)).data.lastInviteId == inviteId))));
       allow delete: if false;
     }
+
     match /{document=**} { allow read,write: if false; }
   }
 }

@@ -37,6 +37,28 @@ public class MainActivity extends Activity {
     private final FirebaseApi api = new FirebaseApi();
     private SharedPreferences prefs;
     private String page = "Groups", selectedGroup = "", pendingEmail = "", loginName = "", loginEmail = "", pendingInvite = "";
+    private String authMode = "signin";
+    private long lastResendMillis;
+    private Button resendButton;
+    private boolean appLocked, pendingGoogleDelete;
+    private static final int RC_GOOGLE_SIGN_IN = 9001;
+    private static final int RC_DEVICE_LOCK = 9002;
+    private final Runnable resendTick = new Runnable() {
+        @Override public void run() {
+            if (destroyed || resendButton == null) return;
+            int wait = AuthSecurity.resendCooldownSeconds(lastResendMillis, System.currentTimeMillis());
+            if (wait > 0) {
+                resendButton.setEnabled(false);
+                resendButton.setAlpha(0.55f);
+                resendButton.setText("Resend email in " + wait + "s");
+                syncHandler.postDelayed(this, 1000L);
+            } else {
+                resendButton.setEnabled(!foregroundBusy);
+                resendButton.setAlpha(foregroundBusy ? 0.55f : 1f);
+                resendButton.setText("Resend verification email");
+            }
+        }
+    };
     private final android.os.Handler syncHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private JSONObject state = new JSONObject();
     private LinearLayout root, content;
@@ -59,6 +81,8 @@ public class MainActivity extends Activity {
         return o;
     }
     private JSONArray arr(String key) { JSONArray a = state.optJSONArray(key); return a == null ? new JSONArray() : a; }
+    private JSONArray safeArr(JSONObject o, String key) { JSONArray a = o == null ? null : o.optJSONArray(key); return a == null ? new JSONArray() : a; }
+    private long safeLong(JSONObject o, String parent, String key) { JSONObject p = o == null ? null : o.optJSONObject(parent); return p == null ? 0L : p.optLong(key); }
     private String me() { return state.optJSONObject("user") == null ? "" : state.optJSONObject("user").optString("id"); }
     private String name(String id) {
         if (id.equals(me())) return "You";
@@ -100,9 +124,10 @@ public class MainActivity extends Activity {
     }
     private void toast(String message) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); }
     @Override public void onCreate(Bundle saved) {
+        AppCheckInit.installIfAvailable(getApplicationContext());
         UiTheme.apply(this);super.onCreate(saved);colors=UiTheme.colors(this);TEAL=colors.accent;INK=colors.text;MUTED=colors.muted;BG=colors.background;ORANGE=colors.debt;SURFACE=colors.surface;INSET=colors.inset;ON_PRIMARY=colors.onPrimary;UiTheme.bars(this);
         prefs=getSharedPreferences("splitledger-firebase",MODE_PRIVATE);
-        if (saved != null) { page=saved.getString("page","Groups"); selectedGroup=saved.getString("group",""); pendingEmail=saved.getString("pending",""); loginName=saved.getString("name",""); loginEmail=saved.getString("email",""); }
+        if (saved != null) { page=saved.getString("page","Groups"); selectedGroup=saved.getString("group",""); pendingEmail=saved.getString("pending",""); loginName=saved.getString("name",""); loginEmail=saved.getString("email",""); authMode=saved.getString("authMode","signin"); lastResendMillis=saved.getLong("lastResendMillis",0L); appLocked=saved.getBoolean("appLocked",false); }
         if(saved!=null){historyReturnGroup=saved.getString("historyReturnGroup","");historyScope=saved.getString("historyScope","");historyMode=saved.getString("historyMode","entries");historyTypeFilter=saved.getString("historyTypeFilter","all");historyQuery=saved.getString("historyQuery","");historyIndex=saved.getInt("historyIndex",0);historyTop=saved.getInt("historyTop",0);}
         if(page.equals("Activity"))page="History";
         pendingEmail=api.pendingEmail();
@@ -111,7 +136,15 @@ public class MainActivity extends Activity {
         if(!pendingInvite.isEmpty())page="Friends";
         readNotificationIntent(getIntent());
         try { state=new JSONObject(prefs.getString("cache-"+api.uid(),"{}")); cached=state.has("user"); } catch(Exception ignored) { }
-        render(); if (api.authenticated()) { startWatching(); refresh(!state.has("user")); }
+        api.listenAuthState(()->{
+            if(destroyed)return;
+            syncHandler.removeCallbacks(sync);
+            state=new JSONObject();recoveryHistory=new JSONObject();selectedGroup="";pendingEmail=api.pendingEmail();appLocked=false;
+            toast("Your session ended. Please sign in again.");
+            render();
+        });
+        if(saved==null&&api.authenticated()&&appLockEnabled()){appLocked=true;}
+        render(); if (api.authenticated()&&!appLocked) { startWatching(); refresh(!state.has("user")); }
     }
     private void readNotificationIntent(Intent intent){
         if(intent!=null&&NotificationPresenter.OPEN.equals(intent.getAction())){notificationUid=intent.getStringExtra("notificationUid");notificationGroup=intent.getStringExtra("notificationGroup");if(notificationUid==null)notificationUid="";if(notificationGroup==null)notificationGroup="";page="Groups";selectedGroup="";}
@@ -131,10 +164,70 @@ public class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);readInviteIntent(intent);readNotificationIntent(intent);render();if(api.authenticated())refresh();}
     private void clearInvite(){pendingInvite="";prefs.edit().remove("pending-invite").apply();setIntent(new Intent(this,MainActivity.class));}
-    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("page",page); out.putString("group",selectedGroup); out.putString("pending",pendingEmail); out.putString("name",loginName); out.putString("email",loginEmail);out.putString("historyReturnGroup",historyReturnGroup);out.putString("historyScope",historyScope);out.putString("historyMode",historyMode);out.putString("historyTypeFilter",historyTypeFilter);out.putString("historyQuery",historyQuery);if(historyList!=null){out.putInt("historyIndex",historyList.getFirstVisiblePosition());View top=historyList.getChildAt(0);out.putInt("historyTop",top==null?0:top.getTop());} }
-    @Override protected void onDestroy() { destroyed=true; pendingAction=null; syncHandler.removeCallbacks(sync); syncHandler.removeCallbacks(slowRequest);syncHandler.removeCallbacks(undoExpiry);syncHandler.removeCallbacks(historySearch); hideLoadingDialog(); api.close(); super.onDestroy(); }
-    @Override protected void onStart() { super.onStart(); visible=true; if(api.authenticated())startWatching(); if(foregroundBusy)showLoading(); if(!pendingError.isEmpty())showRequestError(pendingError); if(api.authenticated())NotificationCenter.reconcile(this); }
-    @Override protected void onStop() { visible=false; hideLoadingDialog(); api.stopWatching(); syncHandler.removeCallbacks(sync); super.onStop(); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("page",page); out.putString("group",selectedGroup); out.putString("pending",pendingEmail); out.putString("name",loginName); out.putString("email",loginEmail); out.putString("authMode",authMode); out.putLong("lastResendMillis",lastResendMillis); out.putBoolean("appLocked",appLocked); out.putString("historyReturnGroup",historyReturnGroup);out.putString("historyScope",historyScope);out.putString("historyMode",historyMode);out.putString("historyTypeFilter",historyTypeFilter);out.putString("historyQuery",historyQuery);if(historyList!=null){out.putInt("historyIndex",historyList.getFirstVisiblePosition());View top=historyList.getChildAt(0);out.putInt("historyTop",top==null?0:top.getTop());} }
+    @Override protected void onDestroy() { destroyed=true; pendingAction=null; syncHandler.removeCallbacks(sync); syncHandler.removeCallbacks(slowRequest);syncHandler.removeCallbacks(undoExpiry);syncHandler.removeCallbacks(historySearch);syncHandler.removeCallbacks(resendTick); hideLoadingDialog(); api.close(); super.onDestroy(); }
+    @Override protected void onStart() { super.onStart(); visible=true; if(api.authenticated()&&!appLocked)startWatching(); if(foregroundBusy)showLoading(); if(!pendingError.isEmpty())showRequestError(pendingError); if(api.authenticated()&&!appLocked)NotificationCenter.reconcile(this); }
+    @Override protected void onStop() { visible=false; hideLoadingDialog(); api.stopWatching(); syncHandler.removeCallbacks(sync); syncHandler.removeCallbacks(resendTick); super.onStop(); }
+    private boolean appLockEnabled(){String u=api.uid();return !u.isEmpty()&&prefs.getBoolean("app-lock-"+u,false);}
+    private boolean deviceSecure(){android.app.KeyguardManager km=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);return km!=null&&km.isDeviceSecure();}
+    @SuppressWarnings("deprecation")
+    private void promptDeviceUnlock(){
+        android.app.KeyguardManager km=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+        if(km==null||!km.isDeviceSecure()){appLocked=false;render();if(api.authenticated()){startWatching();refresh(!state.has("user"));}return;}
+        Intent i=km.createConfirmDeviceCredentialIntent("Unlock SplitLedger","Verify your identity to access your shared ledger.");
+        if(i==null){appLocked=false;render();return;}
+        startActivityForResult(i,RC_DEVICE_LOCK);
+    }
+    @SuppressWarnings("deprecation")
+    private void startGoogleSignIn(boolean forDeletion){
+        int resId=getResources().getIdentifier("default_web_client_id","string",getPackageName());
+        if(resId==0){
+            new AlertDialog.Builder(this)
+                .setTitle("Google Sign-In not configured")
+                .setMessage("Enable Google in Firebase Console → Authentication → Sign-in method, register your SHA-1 fingerprint, download the updated google-services.json into android/app/, and rebuild.")
+                .setPositiveButton("OK",null).show();
+            return;
+        }
+        pendingGoogleDelete=forDeletion;
+        String webClientId=getString(resId);
+        com.google.android.gms.auth.api.signin.GoogleSignInOptions gso=new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(webClientId).requestEmail().build();
+        com.google.android.gms.auth.api.signin.GoogleSignInClient client=com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this,gso);
+        // Sign out cached picker so users can explicitly choose which Google account to use.
+        client.signOut().addOnCompleteListener(this,t->startActivityForResult(client.getSignInIntent(),RC_GOOGLE_SIGN_IN));
+    }
+    @Override @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==RC_DEVICE_LOCK){
+            if(resultCode==RESULT_OK){appLocked=false;render();if(api.authenticated()){startWatching();refresh(!state.has("user"));}}
+            else toast("Unlock required to open SplitLedger.");
+            return;
+        }
+        if(requestCode==RC_GOOGLE_SIGN_IN){
+            if(resultCode!=RESULT_OK||data==null){pendingGoogleDelete=false;return;}
+            try{
+                com.google.android.gms.auth.api.signin.GoogleSignInAccount acct=com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data).getResult(com.google.android.gms.common.api.ApiException.class);
+                String idToken=acct==null?null:acct.getIdToken();
+                if(idToken==null||idToken.isEmpty()){pendingGoogleDelete=false;toast("Google did not return an ID token. Verify your SHA-1 in Firebase Console.");return;}
+                if(pendingGoogleDelete){
+                    pendingGoogleDelete=false;
+                    String oldUid=api.uid();
+                    call("POST","/auth/delete",obj("idToken",idToken),res->{clearAccountLocal(oldUid);toast("Account deleted.");render();});
+                }else{
+                    call("POST","/auth/google",obj("idToken",idToken),res->{pendingEmail=api.pendingEmail();appLocked=false;render();if(api.authenticated()){startWatching();refresh();}});
+                }
+            }catch(com.google.android.gms.common.api.ApiException ex){
+                pendingGoogleDelete=false;
+                showRequestError("Google Sign-In failed (code "+ex.getStatusCode()+"). Check your Firebase SHA-1 fingerprint and Google Sign-In settings.");
+            }
+        }
+    }
+    private void clearAccountLocal(String oldUid){
+        syncHandler.removeCallbacks(sync);
+        prefs.edit().remove("cache-"+oldUid).remove("history-"+oldUid).remove("app-lock-"+oldUid).apply();
+        recoveryHistory=new JSONObject();state=new JSONObject();selectedGroup="";pendingEmail="";appLocked=false;
+    }
     private void startWatching(){if(visible)api.watch(this::scheduleRefresh);}
     private void scheduleRefresh(){syncHandler.removeCallbacks(sync);syncHandler.postDelayed(sync,800);}
     private void registerButton(Button button){
@@ -153,6 +246,8 @@ public class MainActivity extends Activity {
         else if(path.equals("/auth/resend"))message=R.string.loading_email;
         else if(path.equals("/auth/reset"))message=R.string.loading_reset;
         else if(path.equals("/auth/logout"))message=R.string.loading_signout;
+        else if(path.equals("/auth/google"))message=R.string.loading_signin;
+        else if(path.equals("/auth/profile")||path.equals("/auth/password")||path.equals("/auth/delete"))message=R.string.loading_request;
         else if(path.equals("/state"))message=R.string.loading_refresh;
         else if(path.equals("/history"))message=R.string.loading_history;
         else if(path.endsWith("/restore"))message=R.string.loading_restore;
@@ -276,7 +371,7 @@ public class MainActivity extends Activity {
         brandName.setPadding(dp(10),0,dp(6),0);
         brandName.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         if(api.authenticated()){
-            Button refreshBtn=iconButton(brand,"Refresh data","history",TEAL,this::refresh);
+            Button refreshBtn=iconButton(brand,"Refresh data","refresh",TEAL,this::refresh);
             LinearLayout.LayoutParams rlp=(LinearLayout.LayoutParams)refreshBtn.getLayoutParams();
             rlp.width=dp(44);rlp.height=dp(44);rlp.rightMargin=dp(6);
             refreshBtn.setLayoutParams(rlp);
@@ -290,20 +385,37 @@ public class MainActivity extends Activity {
 
         refreshProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);refreshProgress.setIndeterminate(true);refreshProgress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(TEAL));refreshProgress.setContentDescription(getString(R.string.loading_refresh));LinearLayout.LayoutParams progressLayout=new LinearLayout.LayoutParams(-1,dp(3));progressLayout.topMargin=dp(5);progressLayout.bottomMargin=dp(2);root.addView(refreshProgress,progressLayout);refreshProgress.setVisibility(busy&&!foregroundBusy?View.VISIBLE:View.INVISIBLE);
         undoContainer=row();root.addView(undoContainer,new LinearLayout.LayoutParams(-1,-2));updateUndoBanner();
-        content=column();content.setPadding(0,dp(6),0,page.equals("History")?0:dp(108));
+        // Full-height transparent scroll viewport so content stays visible right down to the floating dock
+        content=column();content.setPadding(0,dp(4),0,page.equals("History")?0:dp(84));
         FrameLayout stage=new FrameLayout(this);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         if(api.authenticated()&&page.equals("History"))stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
-        else{currentScroll=new ScrollView(this);currentScroll.setVerticalScrollBarEnabled(false);currentScroll.setFillViewport(true);currentScroll.setSmoothScrollingEnabled(true);currentScroll.addView(content);stage.addView(currentScroll,new FrameLayout.LayoutParams(-1,-1));}
+        else{
+            currentScroll=new ScrollView(this);currentScroll.setVerticalScrollBarEnabled(false);currentScroll.setFillViewport(true);currentScroll.setSmoothScrollingEnabled(true);currentScroll.addView(content);stage.addView(currentScroll,new FrameLayout.LayoutParams(-1,-1));
+        }
         connectionStatus=null;
+        if(api.authenticated()&&appLocked){lockedScreen();return;}
         if(!api.authenticated()){login();return;}
         connectionStatus=label(content,cached?"Saved copy · Refresh for the latest balances":"",12,MUTED,false);
         connectionStatus.setVisibility(cached?View.VISIBLE:View.GONE);
         if(page.equals("Groups"))groups();else if(page.equals("Friends"))friends();else if(page.equals("History"))history();else account();
+        // Compact circular frosted-glass '+' FAB floating over content (zero full-row blockage)
         if(page.equals("Groups")){
-            Button add=new Button(this);add.setAllCaps(false);add.setText(selectedGroup.isEmpty()?"New group":"Add expense");add.setTextSize(14);add.setTextColor(ON_PRIMARY);
-            add.setBackground(LiquidGlass.primaryButton(this,colors,28));add.setStateListAnimator(null);
-            android.graphics.drawable.Drawable plus=LedgerVisuals.icon("plus",ON_PRIMARY);plus.setBounds(0,0,dp(20),dp(20));add.setCompoundDrawables(plus,null,null,null);add.setCompoundDrawablePadding(dp(8));add.setPadding(dp(20),0,dp(20),0);add.setElevation(dp(8));
-            FrameLayout.LayoutParams fab=new FrameLayout.LayoutParams(-2,dp(54),Gravity.BOTTOM|Gravity.END);fab.setMargins(dp(10),dp(10),dp(4),dp(14));stage.addView(add,fab);LiquidGlass.applyPressFeedback(add);registerButton(add);
+            Button add=new Button(this);
+            add.setText("");
+            add.setContentDescription(selectedGroup.isEmpty()?"New group":"Add expense");
+            add.setBackground(LiquidGlass.primaryFab(this,colors));
+            add.setStateListAnimator(null);
+            android.graphics.drawable.Drawable plus=LedgerVisuals.icon("plus",ON_PRIMARY);
+            plus.setBounds(0,0,dp(24),dp(24));
+            add.setCompoundDrawables(plus,null,null,null);
+            add.setPadding(dp(16),dp(16),dp(16),dp(16));
+            add.setMinWidth(0);add.setMinimumWidth(0);add.setMinHeight(0);add.setMinimumHeight(0);
+            add.setElevation(dp(8));
+            FrameLayout.LayoutParams fabLp=new FrameLayout.LayoutParams(dp(56),dp(56),Gravity.BOTTOM|Gravity.END);
+            fabLp.setMargins(dp(8),dp(8),dp(4),dp(12));
+            stage.addView(add,fabLp);
+            LiquidGlass.applyPressFeedback(add);
+            registerButton(add);
             add.setOnClickListener(v->{JSONObject g=group(selectedGroup);if(g==null)newGroup();else expenseForm(g);});
         }
         // Floating frosted glass bottom navigation dock
@@ -327,48 +439,154 @@ public class MainActivity extends Activity {
         }
         if(animate&&(android.os.Build.VERSION.SDK_INT<26||android.animation.ValueAnimator.areAnimatorsEnabled())){content.setAlpha(.55f);content.setTranslationY(dp(8));content.animate().alpha(1f).translationY(0).setDuration(180).start();}
     }
+    private void lockedScreen(){
+        LinearLayout hero=column();hero.setGravity(Gravity.CENTER_HORIZONTAL);hero.setPadding(0,dp(48),0,dp(12));content.addView(hero);
+        ImageView heroLogo=new ImageView(this);heroLogo.setImageResource(R.drawable.brand_logo);heroLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);heroLogo.setContentDescription(getString(R.string.app_name));
+        hero.addView(heroLogo,new LinearLayout.LayoutParams(dp(84),dp(84)));
+        LinearLayout c=card(content);
+        TextView title=label(c,"SplitLedger is locked",22,INK,true);title.setGravity(Gravity.CENTER);
+        TextView hint=label(c,"Verify with your device PIN, pattern, or biometrics to view your balances.",14,MUTED,false);hint.setGravity(Gravity.CENTER);
+        button(c,"Unlock SplitLedger",this::promptDeviceUnlock);
+        secondaryButton(c,"Sign out",()->{String oldUid=api.uid();call("POST","/auth/logout",obj(),data->{clearAccountLocal(oldUid);render();});});
+    }
+    private EditText passwordField(LinearLayout parent,String title){
+        label(parent,title,12,MUTED,true);
+        LinearLayout wrap=row();wrap.setBackground(LiquidGlass.inputField(this,colors,14));wrap.setPadding(dp(4),0,dp(4),0);
+        EditText e=new EditText(this);e.setTextSize(16);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        e.setBackground(null);e.setPadding(dp(12),dp(10),dp(6),dp(10));e.setMinHeight(dp(48));
+        wrap.addView(e,new LinearLayout.LayoutParams(0,-2,1));
+        Button eye=new Button(this);eye.setAllCaps(false);eye.setText("Show");eye.setTextSize(12);eye.setTextColor(TEAL);eye.setStateListAnimator(null);
+        eye.setBackground(ripple(Color.TRANSPARENT,12));eye.setPadding(dp(10),0,dp(10),0);eye.setMinWidth(0);eye.setMinimumWidth(0);
+        final boolean[] shown={false};
+        eye.setOnClickListener(v->{
+            shown[0]=!shown[0];int pos=e.getSelectionEnd();
+            e.setInputType(InputType.TYPE_CLASS_TEXT|(shown[0]?InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD:InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            e.setSelection(Math.max(0,Math.min(pos,e.length())));
+            eye.setText(shown[0]?"Hide":"Show");
+        });
+        wrap.addView(eye,new LinearLayout.LayoutParams(-2,dp(44)));
+        parent.addView(wrap,new LinearLayout.LayoutParams(-1,-2));
+        return e;
+    }
+    private void attachStrengthMeter(LinearLayout parent,EditText password){
+        LinearLayout bars=row();LinearLayout.LayoutParams barWrapLp=new LinearLayout.LayoutParams(-1,dp(6));barWrapLp.topMargin=dp(8);barWrapLp.bottomMargin=dp(2);
+        parent.addView(bars,barWrapLp);
+        View[] segs=new View[4];
+        for(int i=0;i<4;i++){View seg=new View(this);seg.setBackground(background(INSET,4));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(i>0?dp(4):0,0,0,0);bars.addView(seg,lp);segs[i]=seg;}
+        TextView status=label(parent,"Use 8+ characters with a mix of letters and numbers.",12,MUTED,false);
+        Runnable update=()->{
+            AuthSecurity.PasswordStrength s=AuthSecurity.assessPassword(password.getText().toString());
+            int col=s.score>=3?TEAL:(s.score==2?0xFFEAB308:ORANGE);
+            for(int i=0;i<4;i++)segs[i].setBackground(background(i<s.score?col:INSET,4));
+            status.setTextColor(s.score==0?MUTED:col);
+            status.setText((s.score==0?"":s.label+" · ")+s.hint);
+        };
+        password.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence x,int a,int b,int c){}public void onTextChanged(CharSequence x,int a,int b,int c){}public void afterTextChanged(android.text.Editable x){update.run();}});
+    }
     private void login() {
+        resendButton=null;syncHandler.removeCallbacks(resendTick);
         LinearLayout hero=row();hero.setPadding(0,dp(10),0,dp(6));content.addView(hero);
         ImageView heroLogo=new ImageView(this);heroLogo.setImageResource(R.drawable.brand_logo);heroLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);heroLogo.setContentDescription(getString(R.string.app_name));
-        hero.addView(heroLogo,new LinearLayout.LayoutParams(dp(72),dp(72)));
+        hero.addView(heroLogo,new LinearLayout.LayoutParams(dp(68),dp(68)));
         LinearLayout heroCopy=column();heroCopy.setPadding(dp(14),0,0,0);hero.addView(heroCopy,new LinearLayout.LayoutParams(0,-2,1));
-        label(heroCopy,getString(R.string.app_name),28,INK,true);
-        label(heroCopy,"Split the bills. Keep the friendships.",14,MUTED,false);
+        label(heroCopy,getString(R.string.app_name),26,INK,true);
+        label(heroCopy,"Split the bills. Keep the friendships.",13,MUTED,false);
         LinearLayout c=card(content);
         if(!pendingInvite.isEmpty())label(c,"You have a group invitation. Sign in with the email address it was sent to.",14,TEAL,true);
         if(!pendingEmail.isEmpty()) {
-            label(c,"Check your inbox",23,INK,true); label(c,"Open the Firebase verification link sent to "+pendingEmail+". Check your spam folder too.",14,MUTED,false);
+            label(c,"Verify your email",22,INK,true);
+            label(c,"Open the Firebase verification link sent to "+pendingEmail+". Check your spam folder too.",14,MUTED,false);
             button(c,"I’ve verified my email",()->call("POST","/auth/verify",obj(),data->{pendingEmail="";startWatching();refresh();}));
-            button(c,"Resend verification email",()->call("POST","/auth/resend",obj(),data->toast("Verification email sent.")));
-            button(c,"Use a different account",()->call("POST","/auth/logout",obj(),data->{pendingEmail="";state=new JSONObject();render();})); return;
+            resendButton=secondaryButton(c,"Resend verification email",()->{
+                int wait=AuthSecurity.resendCooldownSeconds(lastResendMillis,System.currentTimeMillis());
+                if(wait>0){toast("Please wait "+wait+"s before resending.");return;}
+                call("POST","/auth/resend",obj(),data->{lastResendMillis=System.currentTimeMillis();toast("Verification email sent.");syncHandler.post(resendTick);});
+            });
+            syncHandler.post(resendTick);
+            secondaryButton(c,"Use a different account",()->call("POST","/auth/logout",obj(),data->{pendingEmail="";lastResendMillis=0;state=new JSONObject();render();}));
+            return;
         }
-        label(c,"Welcome to your shared ledger",21,INK,true); label(c,"Sign in or create an account to share expenses with friends.",14,MUTED,false);
-        EditText name=input(c,"Your name",loginName,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        // Tab switcher: Sign in / Create account
+        LinearLayout modeRow=row();c.addView(modeRow);
+        boolean signup=authMode.equals("signup");
+        String[][] authTabs={{"signin","Sign in"},{"signup","Create account"}};
+        for(int i=0;i<authTabs.length;i++){
+            String key=authTabs[i][0];boolean active=authMode.equals(key);
+            Button tab=new Button(this);tab.setAllCaps(false);tab.setText(authTabs[i][1]);tab.setTextSize(13);tab.setTypeface(null,Typeface.BOLD);tab.setSingleLine(true);tab.setStateListAnimator(null);
+            tab.setTextColor(active?ON_PRIMARY:INK);tab.setBackground(LiquidGlass.chip(this,colors,active,14));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),1);lp.setMargins(i>0?dp(8):0,dp(2),0,dp(8));
+            modeRow.addView(tab,lp);LiquidGlass.applyPressFeedback(tab);
+            tab.setOnClickListener(v->{if(!authMode.equals(key)){authMode=key;render();}});
+        }
+        label(c,signup?"Create your secure account":"Welcome back",20,INK,true);
+        EditText name=signup?input(c,"Your name",loginName,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS):null;
         EditText address=input(c,"Email address",loginEmail,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        EditText password=input(c,"Password (8 or more characters for a new account)","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        button(c,"Sign in",()->{loginEmail=address.getText().toString().trim();call("POST","/auth/signin",obj("email",loginEmail,"password",password.getText().toString()),data->{pendingEmail=api.pendingEmail();render();if(api.authenticated()){startWatching();refresh();}});});
-        button(c,"Create account",()->{
-            loginName=name.getText().toString().trim();loginEmail=address.getText().toString().trim();
-            call("POST","/auth/signup",obj("name",loginName,"email",loginEmail,"password",password.getText().toString()),data->{pendingEmail=api.pendingEmail();render();});
-        });
-        button(c,"Forgot password?",()->call("POST","/auth/reset",obj("email",address.getText().toString().trim()),data->toast("If this email has an account, a password reset link will arrive shortly.")));
-        label(content,"Invited by a friend? Sign up using the invited email. Your invitation will appear in Friends.",13,MUTED,false);
+        EditText password=passwordField(c,signup?"Password (8+ characters)":"Password");
+        EditText confirm=null;
+        if(signup){attachStrengthMeter(c,password);confirm=passwordField(c,"Confirm password");}
+        final EditText confirmRef=confirm;
+        if(!signup){
+            button(c,"Sign in",()->{
+                try{loginEmail=AuthSecurity.normalizeEmail(address.getText().toString());}catch(IllegalArgumentException ex){address.setError(ex.getMessage());address.requestFocus();return;}
+                String pw=password.getText().toString();
+                if(pw.isEmpty()){password.setError("Enter your password");password.requestFocus();return;}
+                call("POST","/auth/signin",obj("email",loginEmail,"password",pw),data->{pendingEmail=api.pendingEmail();render();if(api.authenticated()){startWatching();refresh();}});
+            });
+            secondaryButton(c,"Forgot password?",()->{
+                try{String mail=AuthSecurity.normalizeEmail(address.getText().toString());call("POST","/auth/reset",obj("email",mail),data->toast("If this email has an account, a password reset link will arrive shortly."));}
+                catch(IllegalArgumentException ex){address.setError(ex.getMessage());address.requestFocus();}
+            });
+        }else{
+            button(c,"Create account",()->{
+                try{loginName=AuthSecurity.sanitizeName(name.getText().toString());}catch(IllegalArgumentException ex){name.setError(ex.getMessage());name.requestFocus();return;}
+                try{loginEmail=AuthSecurity.normalizeEmail(address.getText().toString());}catch(IllegalArgumentException ex){address.setError(ex.getMessage());address.requestFocus();return;}
+                String pw=password.getText().toString();
+                try{AuthSecurity.validateNewPassword(pw);}catch(IllegalArgumentException ex){password.setError(ex.getMessage());password.requestFocus();return;}
+                try{AuthSecurity.validatePasswordMatch(pw,confirmRef.getText().toString());}catch(IllegalArgumentException ex){confirmRef.setError(ex.getMessage());confirmRef.requestFocus();return;}
+                call("POST","/auth/signup",obj("name",loginName,"email",loginEmail,"password",pw),data->{lastResendMillis=System.currentTimeMillis();pendingEmail=api.pendingEmail();render();});
+            });
+        }
+        LinearLayout sep=row();sep.setPadding(0,dp(10),0,dp(2));c.addView(sep);
+        View l1=new View(this);l1.setBackgroundColor(LiquidGlass.withAlpha(INK,35));sep.addView(l1,new LinearLayout.LayoutParams(0,dp(1),1));
+        TextView orLbl=label(sep,"  OR  ",11,MUTED,true);orLbl.setPadding(dp(4),0,dp(4),0);
+        View l2=new View(this);l2.setBackgroundColor(LiquidGlass.withAlpha(INK,35));sep.addView(l2,new LinearLayout.LayoutParams(0,dp(1),1));
+        secondaryButton(c,"Continue with Google",()->startGoogleSignIn(false));
+        label(content,"Protected by Firebase Auth UID verification, TLS, and strict Firestore rules. Invited by a friend? Use the invited email address.",12,MUTED,false);
     }
     private JSONObject group(String id) { for(int i=0;i<arr("groups").length();i++){JSONObject g=arr("groups").optJSONObject(i);if(g.optString("id").equals(id))return g;}return null; }
     private void groups() {
         if(!selectedGroup.isEmpty()){JSONObject g=group(selectedGroup);if(g!=null){groupDetail(g);return;}selectedGroup="";}
         label(content,"Track balances",26,INK,true);label(content,"A little clarity for everything you share.",14,MUTED,false);
-        List<NotificationLogic.Balance> all=new ArrayList<>();for(int i=0;i<arr("groups").length();i++){JSONObject g=arr("groups").optJSONObject(i);all.add(new NotificationLogic.Balance(g.optString("id"),g.optString("currency"),g.optJSONObject("balances").optLong(me())));}
+        List<NotificationLogic.Balance> all=new ArrayList<>();for(int i=0;i<arr("groups").length();i++){JSONObject g=arr("groups").optJSONObject(i);all.add(new NotificationLogic.Balance(g.optString("id"),g.optString("currency"),safeLong(g,"balances",me())));}
         Map<String,NotificationLogic.Total> totals=NotificationLogic.totals(all,"");
         LinearLayout overview=card(content);label(overview,"YOUR BALANCES",11,MUTED,true);
         if(totals.isEmpty())label(overview,"All clear. Start a group below.",16,TEAL,true);
-        for(Map.Entry<String,NotificationLogic.Total> e:totals.entrySet()){LinearLayout balanceRow=row();overview.addView(balanceRow);LinearLayout owe=column(),receive=column();balanceRow.addView(owe,new LinearLayout.LayoutParams(0,-2,1));balanceRow.addView(receive,new LinearLayout.LayoutParams(0,-2,1));label(owe,"You owe",12,MUTED,false);label(owe,money(e.getValue().owe,e.getKey()),19,ORANGE,true);label(receive,"You are owed",12,MUTED,false);label(receive,money(e.getValue().receive,e.getKey()),19,TEAL,true);}
-        LinearLayout heading=row();TextView groupTitle=label(heading,"Your groups",20,INK,true);groupTitle.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));iconButton(heading,"Refresh balances","history",TEAL,this::refresh);content.addView(heading);
+        for(Map.Entry<String,NotificationLogic.Total> e:totals.entrySet()){
+            LinearLayout balanceRow=row();balanceRow.setPadding(0,dp(4),0,dp(2));overview.addView(balanceRow);
+            LinearLayout owe=column(),receive=column();
+            owe.setPadding(0,0,dp(12),0);receive.setPadding(dp(14),0,0,0);
+            balanceRow.addView(owe,new LinearLayout.LayoutParams(0,-2,1));
+            View divider=new View(this);divider.setBackgroundColor(LiquidGlass.withAlpha(colors.dark?0xFFFFFFFF:0xFF18181B,colors.dark?34:22));
+            LinearLayout.LayoutParams divLp=new LinearLayout.LayoutParams(dp(1),dp(48));balanceRow.addView(divider,divLp);
+            balanceRow.addView(receive,new LinearLayout.LayoutParams(0,-2,1));
+            label(owe,"You owe",12,MUTED,false);label(owe,money(e.getValue().owe,e.getKey()),20,ORANGE,true);
+            label(receive,"You are owed",12,MUTED,false);label(receive,money(e.getValue().receive,e.getKey()),20,TEAL,true);
+        }
+        LinearLayout heading=row();heading.setPadding(0,dp(6),0,0);TextView groupTitle=label(heading,"Your groups",20,INK,true);groupTitle.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));content.addView(heading);
         if(arr("groups").length()==0){LinearLayout empty=card(content);label(empty,"Good company, shared expenses",20,INK,true);label(empty,"Tap New group to start, then invite your friends by email.",14,MUTED,false);}
-        for(int i=0;i<arr("groups").length();i++){JSONObject g=arr("groups").optJSONObject(i);LinearLayout c=card(content),line=row();c.addView(line);avatar(line,g.optString("name"),true);LinearLayout copy=column();copy.setPadding(dp(12),0,0,0);line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));label(copy,g.optString("name"),18,INK,true);label(copy,g.optJSONArray("memberIds").length()+" members · "+g.optString("currency"),12,MUTED,false);long net=g.optJSONObject("balances").optLong(me());label(copy,net==0?"All settled up":(net>0?"You get back ":"You owe ")+money(Math.abs(net),g.optString("currency")),14,net<0?ORANGE:TEAL,true);c.setBackground(LiquidGlass.cardRipple(this,colors,18));LiquidGlass.applyPressFeedback(c);c.setFocusable(true);c.setClickable(true);c.setContentDescription(g.optString("name")+". Open group");c.setOnClickListener(v->{selectedGroup=g.optString("id");render();});}
+        for(int i=0;i<arr("groups").length();i++){
+            JSONObject g=arr("groups").optJSONObject(i);LinearLayout c=card(content),line=row();c.addView(line);avatar(line,g.optString("name"),true);
+            LinearLayout copy=column();copy.setPadding(dp(14),0,dp(8),0);line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+            label(copy,g.optString("name"),18,INK,true);label(copy,safeArr(g,"memberIds").length()+" members · "+g.optString("currency"),12,MUTED,false);
+            long net=safeLong(g,"balances",me());label(copy,net==0?"All settled up":(net>0?"You get back ":"You owe ")+money(Math.abs(net),g.optString("currency")),14,net<0?ORANGE:TEAL,true);
+            TextView chevron=new TextView(this);android.graphics.drawable.Drawable ch=LedgerVisuals.icon("chevron",MUTED);ch.setBounds(0,0,dp(20),dp(20));chevron.setCompoundDrawables(ch,null,null,null);chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(chevron,new LinearLayout.LayoutParams(dp(20),dp(20)));
+            c.setBackground(LiquidGlass.cardRipple(this,colors,18));LiquidGlass.applyPressFeedback(c);c.setFocusable(true);c.setClickable(true);c.setContentDescription(g.optString("name")+". Open group");c.setOnClickListener(v->{selectedGroup=g.optString("id");render();});
+        }
     }
     private Button iconButton(LinearLayout parent,String description,String icon,int color,Runnable action){Button b=new Button(this);b.setText("");b.setContentDescription(description);b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setStateListAnimator(null);b.setBackground(ripple(Color.TRANSPARENT,24));android.graphics.drawable.Drawable d=LedgerVisuals.icon(icon,color);d.setBounds(0,0,dp(24),dp(24));b.setCompoundDrawables(d,null,null,null);b.setMinWidth(0);b.setMinimumWidth(0);parent.addView(b,new LinearLayout.LayoutParams(dp(48),dp(48)));LiquidGlass.applyPressFeedback(b);registerButton(b);b.setOnClickListener(v->action.run());return b;}
-    private TextView avatar(LinearLayout parent,String value,boolean group){TextView a=new TextView(this);a.setGravity(Gravity.CENTER);a.setTextSize(18);a.setTypeface(null,Typeface.BOLD);a.setTextColor(group?Color.WHITE:TEAL);a.setBackground(group?LiquidGlass.tintedRipple(this,colors,0xEC1C3478,14,0xAAC8DAFF):LiquidGlass.chip(this,colors,false,28));if(group){android.graphics.drawable.Drawable heart=LedgerVisuals.icon("heart",Color.WHITE);heart.setBounds(0,0,dp(22),dp(22));a.setCompoundDrawables(null,heart,null,null);a.setPadding(dp(15),dp(13),dp(15),0);}else a.setText(value.isEmpty()?"?":value.substring(0,1).toUpperCase(Locale.ROOT));parent.addView(a,new LinearLayout.LayoutParams(dp(52),dp(52)));a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return a;}
+    private TextView avatar(LinearLayout parent,String value,boolean group){TextView a=new TextView(this);a.setGravity(Gravity.CENTER);a.setTextSize(18);a.setTypeface(null,Typeface.BOLD);a.setTextColor(group?(colors.dark?TEAL:Color.WHITE):TEAL);a.setBackground(group?LiquidGlass.tintedRipple(this,colors,colors.dark?0xE81C1C22:0xF018181B,14,colors.dark?0x55FFFFFF:0x44FFFFFF):LiquidGlass.chip(this,colors,false,28));if(group){android.graphics.drawable.Drawable heart=LedgerVisuals.icon("heart",colors.dark?TEAL:Color.WHITE);heart.setBounds(0,0,dp(22),dp(22));a.setCompoundDrawables(null,heart,null,null);a.setPadding(dp(15),dp(13),dp(15),0);}else a.setText(value.isEmpty()?"?":value.substring(0,1).toUpperCase(Locale.ROOT));parent.addView(a,new LinearLayout.LayoutParams(dp(52),dp(52)));a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return a;}
     private Button compactAction(LinearLayout parent,String text,boolean primary,Runnable action){
         Button b=new Button(this);b.setAllCaps(false);b.setText(text);b.setTextSize(13);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
         b.setPadding(dp(10),0,dp(10),0);b.setMinWidth(0);b.setMinimumWidth(0);b.setStateListAnimator(null);
@@ -394,10 +612,10 @@ public class MainActivity extends Activity {
     private String balanceSummaryText(JSONObject g){
         String currency=g.optString("currency");
         StringBuilder sb=new StringBuilder(g.optString("name")).append(" — Balances (").append(currency).append(")\n");
-        JSONArray ids=g.optJSONArray("memberIds");
-        if(ids!=null)for(int i=0;i<ids.length();i++){String id=ids.optString(i);long net=g.optJSONObject("balances").optLong(id);sb.append("• ").append(name(id)).append(": ").append(net==0?"Settled up":(net<0?"owes ":"gets back ")+money(Math.abs(net),currency)).append("\n");}
-        JSONArray debts=g.optJSONArray("debts");
-        if(debts!=null&&debts.length()>0){sb.append("\nSuggested payments:\n");for(int i=0;i<debts.length();i++){JSONObject d=debts.optJSONObject(i);sb.append("• ").append(name(d.optString("from"))).append(" → ").append(name(d.optString("to"))).append(": ").append(money(d.optLong("cents"),currency)).append("\n");}}
+        JSONArray ids=safeArr(g,"memberIds");
+        for(int i=0;i<ids.length();i++){String id=ids.optString(i);long net=safeLong(g,"balances",id);sb.append("• ").append(name(id)).append(": ").append(net==0?"Settled up":(net<0?"owes ":"gets back ")+money(Math.abs(net),currency)).append("\n");}
+        JSONArray debts=safeArr(g,"debts");
+        if(debts.length()>0){sb.append("\nSuggested payments:\n");for(int i=0;i<debts.length();i++){JSONObject d=debts.optJSONObject(i);sb.append("• ").append(name(d.optString("from"))).append(" → ").append(name(d.optString("to"))).append(": ").append(money(d.optLong("cents"),currency)).append("\n");}}
         else sb.append("\nEveryone is settled up!");
         return sb.toString().trim();
     }
@@ -445,8 +663,8 @@ public class MainActivity extends Activity {
     }
     private void groupDetail(JSONObject g) {
         LinearLayout banner=column();banner.setBackground(new LedgerVisuals.Banner());banner.setPadding(dp(6),dp(6),dp(6),dp(16));content.addView(banner,new LinearLayout.LayoutParams(-1,dp(128)));LinearLayout tools=row();banner.addView(tools);iconButton(tools,"Back to groups","back",Color.WHITE,()->{selectedGroup="";render();});Space space=new Space(this);tools.addView(space,new LinearLayout.LayoutParams(0,1,1));iconButton(tools,"Share balance summary","share",Color.WHITE,()->shareText(g.optString("name")+" balances",balanceSummaryText(g)));iconButton(tools,"Search group transactions","search",Color.WHITE,()->openHistory(g.optString("id")));iconButton(tools,"Group options","settings",Color.WHITE,()->groupOptions(g));
-        LinearLayout identity=row();identity.setPadding(0,dp(12),0,dp(4));content.addView(identity);avatar(identity,g.optString("name"),true);LinearLayout copy=column();copy.setPadding(dp(12),0,0,0);identity.addView(copy,new LinearLayout.LayoutParams(0,-2,1));label(copy,g.optString("name"),22,INK,true);label(copy,g.optJSONArray("memberIds").length()+" members · "+g.optString("currency"),12,MUTED,false);
-        String currency=g.optString("currency");long net=g.optJSONObject("balances").optLong(me());label(content,net==0?"You’re all settled up":(net<0?"You owe ":"You get back ")+money(Math.abs(net),currency),22,net<0?ORANGE:TEAL,true);
+        LinearLayout identity=row();identity.setPadding(0,dp(12),0,dp(4));content.addView(identity);avatar(identity,g.optString("name"),true);LinearLayout copy=column();copy.setPadding(dp(12),0,0,0);identity.addView(copy,new LinearLayout.LayoutParams(0,-2,1));label(copy,g.optString("name"),22,INK,true);label(copy,safeArr(g,"memberIds").length()+" members · "+g.optString("currency"),12,MUTED,false);
+        String currency=g.optString("currency");long net=safeLong(g,"balances",me());label(content,net==0?"You’re all settled up":(net<0?"You owe ":"You get back ")+money(Math.abs(net),currency),22,net<0?ORANGE:TEAL,true);
         LinearLayout actionsRow1=row();content.addView(actionsRow1);
         compactAction(actionsRow1,"Settle up",true,()->chooseSettlement(g));
         compactAction(actionsRow1,"Balances",false,()->showBalances(g));
@@ -462,9 +680,9 @@ public class MainActivity extends Activity {
         secondaryButton(content,"Invite a friend",()->inviteForm(g));
     }
     private void groupOptions(JSONObject g){LinearLayout b=column();label(b,g.optString("name"),22,INK,true);label(b,g.optString("currency")+" · Up to 7 members",14,MUTED,false);AlertDialog d=form("Group options",b);secondaryButton(b,"Invite by email",()->{d.dismiss();inviteForm(g);});secondaryButton(b,"Copy balance summary",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Group balances",balanceSummaryText(g)));toast("Balance summary copied.");d.dismiss();});secondaryButton(b,"Share balance summary",()->{d.dismiss();shareText(g.optString("name")+" balances",balanceSummaryText(g));});secondaryButton(b,"Export group CSV",()->{d.dismiss();exportExpensesCsv(g.optString("id"));});secondaryButton(b,"View group history",()->{d.dismiss();openHistory(g.optString("id"));});secondaryButton(b,"Refresh balances",()->{d.dismiss();refresh();});}
-    private void chooseSettlement(JSONObject g){List<JSONObject> choices=new ArrayList<>();JSONArray debts=g.optJSONArray("debts");for(int i=0;i<debts.length();i++){JSONObject debt=debts.optJSONObject(i);if(debt.optString("from").equals(me()))choices.add(debt);}if(choices.isEmpty()){new AlertDialog.Builder(this).setTitle("Nothing for you to pay").setMessage("You have no outstanding payment to record. If someone owes you, they can record their payment from their account.").setPositiveButton("View balances",(d,w)->showBalances(g)).setNegativeButton("Close",null).show();return;}String[] names=new String[choices.size()];for(int i=0;i<names.length;i++)names[i]=name(choices.get(i).optString("to"))+" · "+money(choices.get(i).optLong("cents"),g.optString("currency"));new AlertDialog.Builder(this).setTitle("Who are you paying?").setItems(names,(d,w)->settleForm(g,choices.get(w))).setNegativeButton("Cancel",null).show();}
-    private void showBalances(JSONObject g){LinearLayout b=column();String currency=g.optString("currency");JSONArray ids=g.optJSONArray("memberIds");for(int i=0;i<ids.length();i++){String id=ids.optString(i);long net=g.optJSONObject("balances").optLong(id);LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));b.addView(line);avatar(line,name(id),false);LinearLayout copy=column();copy.setPadding(dp(12),0,0,0);line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));label(copy,name(id),16,INK,true);label(copy,net==0?"Settled up":(net<0?"Owes ":"Gets back ")+money(Math.abs(net),currency),14,net<0?ORANGE:TEAL,false);}label(b,"Suggested payments",18,INK,true);JSONArray debts=g.optJSONArray("debts");if(debts.length()==0)label(b,"Everyone is settled up.",14,TEAL,false);for(int i=0;i<debts.length();i++){JSONObject debt=debts.optJSONObject(i);label(b,name(debt.optString("from"))+" → "+name(debt.optString("to"))+" · "+money(debt.optLong("cents"),currency),14,INK,false);}AlertDialog d=form("Group balances",b);LinearLayout shareRow=row();b.addView(shareRow);compactAction(shareRow,"Copy summary",false,()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Group balances",balanceSummaryText(g)));toast("Balance summary copied.");});compactAction(shareRow,"Share summary",false,()->{d.dismiss();shareText(g.optString("name")+" balances",balanceSummaryText(g));});}
-    private void showInsights(JSONObject g,boolean charts){LedgerInsights.Result data=groupInsights(g);LinearLayout b=column();String currency=g.optString("currency");label(b,g.optString("name"),20,INK,true);label(b,charts?"Monthly spending":"Group totals",14,MUTED,false);label(b,money(data.expenses,currency),32,INK,true);label(b,data.count+" expenses · All time · Excludes payments",12,MUTED,false);if(charts){if(data.months.isEmpty())label(b,"Add your first expense to see monthly spending.",14,MUTED,false);else{List<String> months=new ArrayList<>(data.months.keySet());if(months.size()>6)months=new ArrayList<>(months.subList(months.size()-6,months.size()));List<Long> amounts=new ArrayList<>();List<String> values=new ArrayList<>();List<String> names=new ArrayList<>();for(String month:months){amounts.add(data.months.get(month));values.add(money(data.months.get(month),currency));try{names.add(new SimpleDateFormat("MMM yyyy",Locale.getDefault()).format(new SimpleDateFormat("yyyy-MM",Locale.US).parse(month)));}catch(Exception ex){names.add(month);}}label(b,"Most recent 6 months with expenses",12,MUTED,false);b.addView(new LedgerVisuals.Bars(this,names,amounts,values,colors),new LinearLayout.LayoutParams(-1,-2));}}else{label(b,"Your share of expenses",14,MUTED,false);label(b,money(data.share,currency),24,TEAL,true);label(b,"Recorded payments",14,MUTED,false);label(b,money(data.payments,currency),24,INK,true);if(data.count>0){label(b,"Average expense",14,MUTED,false);label(b,money(data.expenses/data.count,currency),20,INK,true);}}AlertDialog d=form(charts?"Spending charts":"Totals",b);Button switchView=secondaryButton(b,charts?"View totals":"View spending charts",()->{d.dismiss();showInsights(g,!charts);});switchView.setTextColor(colors.dark?0xFFD5B6F2:0xFF8045BB);}
+    private void chooseSettlement(JSONObject g){List<JSONObject> choices=new ArrayList<>();JSONArray debts=safeArr(g,"debts");for(int i=0;i<debts.length();i++){JSONObject debt=debts.optJSONObject(i);if(debt.optString("from").equals(me()))choices.add(debt);}if(choices.isEmpty()){new AlertDialog.Builder(this).setTitle("Nothing for you to pay").setMessage("You have no outstanding payment to record. If someone owes you, they can record their payment from their account.").setPositiveButton("View balances",(d,w)->showBalances(g)).setNegativeButton("Close",null).show();return;}String[] names=new String[choices.size()];for(int i=0;i<names.length;i++)names[i]=name(choices.get(i).optString("to"))+" · "+money(choices.get(i).optLong("cents"),g.optString("currency"));new AlertDialog.Builder(this).setTitle("Who are you paying?").setItems(names,(d,w)->settleForm(g,choices.get(w))).setNegativeButton("Cancel",null).show();}
+    private void showBalances(JSONObject g){LinearLayout b=column();String currency=g.optString("currency");JSONArray ids=safeArr(g,"memberIds");for(int i=0;i<ids.length();i++){String id=ids.optString(i);long net=safeLong(g,"balances",id);LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));b.addView(line);avatar(line,name(id),false);LinearLayout copy=column();copy.setPadding(dp(12),0,0,0);line.addView(copy,new LinearLayout.LayoutParams(0,-2,1));label(copy,name(id),16,INK,true);label(copy,net==0?"Settled up":(net<0?"Owes ":"Gets back ")+money(Math.abs(net),currency),14,net<0?ORANGE:TEAL,false);}label(b,"Suggested payments",18,INK,true);JSONArray debts=safeArr(g,"debts");if(debts.length()==0)label(b,"Everyone is settled up.",14,TEAL,false);for(int i=0;i<debts.length();i++){JSONObject debt=debts.optJSONObject(i);label(b,name(debt.optString("from"))+" → "+name(debt.optString("to"))+" · "+money(debt.optLong("cents"),currency),14,INK,false);}AlertDialog d=form("Group balances",b);LinearLayout shareRow=row();b.addView(shareRow);compactAction(shareRow,"Copy summary",false,()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Group balances",balanceSummaryText(g)));toast("Balance summary copied.");});compactAction(shareRow,"Share summary",false,()->{d.dismiss();shareText(g.optString("name")+" balances",balanceSummaryText(g));});}
+    private void showInsights(JSONObject g,boolean charts){LedgerInsights.Result data=groupInsights(g);LinearLayout b=column();String currency=g.optString("currency");label(b,g.optString("name"),20,INK,true);label(b,charts?"Monthly spending":"Group totals",14,MUTED,false);label(b,money(data.expenses,currency),32,INK,true);label(b,data.count+" expenses · All time · Excludes payments",12,MUTED,false);if(charts){if(data.months.isEmpty())label(b,"Add your first expense to see monthly spending.",14,MUTED,false);else{List<String> months=new ArrayList<>(data.months.keySet());if(months.size()>6)months=new ArrayList<>(months.subList(months.size()-6,months.size()));List<Long> amounts=new ArrayList<>();List<String> values=new ArrayList<>();List<String> names=new ArrayList<>();for(String month:months){amounts.add(data.months.get(month));values.add(money(data.months.get(month),currency));try{names.add(new SimpleDateFormat("MMM yyyy",Locale.getDefault()).format(new SimpleDateFormat("yyyy-MM",Locale.US).parse(month)));}catch(Exception ex){names.add(month);}}label(b,"Most recent 6 months with expenses",12,MUTED,false);b.addView(new LedgerVisuals.Bars(this,names,amounts,values,colors),new LinearLayout.LayoutParams(-1,-2));}}else{label(b,"Your share of expenses",14,MUTED,false);label(b,money(data.share,currency),24,TEAL,true);label(b,"Recorded payments",14,MUTED,false);label(b,money(data.payments,currency),24,INK,true);if(data.count>0){label(b,"Average expense",14,MUTED,false);label(b,money(data.expenses/data.count,currency),20,INK,true);}}AlertDialog d=form(charts?"Spending charts":"Totals",b);Button switchView=secondaryButton(b,charts?"View totals":"View spending charts",()->{d.dismiss();showInsights(g,!charts);});switchView.setTextColor(TEAL);}
 
     private void inviteForm(JSONObject g) {
         LinearLayout b=column();label(b,"Create an invitation for their email, then share it with your email app. They can also find it in Friends after signing up.",14,MUTED,false);
@@ -534,8 +752,10 @@ public class MainActivity extends Activity {
         int[] increments=g.optString("currency").equals("INR")?new int[]{50,100,250,500}:new int[]{10,25,50,100};
         for(int inc:increments){
             Button q=compactAction(quickAmounts,"+"+inc,false,()->{
-                long cur=0;try{String s=amount.getText().toString().trim();if(!s.isEmpty())cur=LedgerMath.amount(s);}catch(Exception ignored){}
+                long cur=0;String s=amount.getText().toString().trim();
+                if(!s.isEmpty()){try{cur=LedgerMath.amount(s);}catch(IllegalArgumentException ex){amount.setError(ex.getMessage());amount.requestFocus();return;}}
                 long next=cur+inc*100L;
+                if(next>9999999999L){amount.setError("Amount is too large.");return;}
                 amount.setText(String.format(Locale.US,"%.2f",next/100.0));
                 amount.setSelection(amount.length());
             });
@@ -581,7 +801,18 @@ public class MainActivity extends Activity {
         custom.setVisibility(View.GONE);
 
         AlertDialog d=editor("Add expense",b);String requestId=UUID.randomUUID().toString().replace("-","");
-        Runnable save=()->{JSONArray participants=new JSONArray(),weights=new JSONArray();for(int i=0;i<ids.length();i++)if(included.get(i).isChecked()){participants.put(ids.optString(i));weights.put(values.get(i).getText().toString().trim());}if(participants.length()==0){toast("Select at least one participant.");return;}if(description.getText().toString().trim().isEmpty()){description.setError("Enter a description");description.requestFocus();return;}try{LedgerMath.amount(amount.getText().toString().trim());}catch(IllegalArgumentException ex){amount.setError(ex.getMessage());amount.requestFocus();return;}mutate("POST","/groups/"+g.optString("id")+"/expenses",obj("requestId",requestId,"description",description.getText().toString(),"amount",amount.getText().toString().trim(),"date",date.getText().toString(),"payerId",ids.optString(payer.getSelectedItemPosition()),"participants",participants,"mode",modeKeys[mode.getSelectedItemPosition()],"values",weights),d);};
+        Runnable save=()->{
+            JSONArray participants=new JSONArray(),weights=new JSONArray();
+            List<String> peopleIds=new ArrayList<>(),weightList=new ArrayList<>();
+            for(int i=0;i<ids.length();i++)if(included.get(i).isChecked()){String pid=ids.optString(i),w=values.get(i).getText().toString().trim();participants.put(pid);weights.put(w);peopleIds.add(pid);weightList.add(w);}
+            if(participants.length()==0){toast("Select at least one participant.");return;}
+            if(description.getText().toString().trim().isEmpty()){description.setError("Enter a description");description.requestFocus();return;}
+            String rawAmt=amount.getText().toString().trim(),modeKey=modeKeys[mode.getSelectedItemPosition()];
+            long total;
+            try{total=LedgerMath.amount(rawAmt);}catch(IllegalArgumentException ex){amount.setError(ex.getMessage());amount.requestFocus();return;}
+            try{LedgerMath.split(total,peopleIds,modeKey,weightList);}catch(IllegalArgumentException ex){toast(ex.getMessage());return;}
+            mutate("POST","/groups/"+g.optString("id")+"/expenses",obj("requestId",requestId,"description",description.getText().toString(),"amount",rawAmt,"date",date.getText().toString(),"payerId",ids.optString(payer.getSelectedItemPosition()),"participants",participants,"mode",modeKey,"values",weights),d);
+        };
         editorSave(d,save);button(b,"Save expense",save);description.requestFocus();
     }
     private void expenseDetail(JSONObject g,JSONObject e) {
@@ -678,16 +909,89 @@ public class MainActivity extends Activity {
         if(RecoveryPolicy.authorized(me(),e.optString("createdBy"),g.optString("ownerId"))&&RecoveryPolicy.available(archived.optLong("deletedAtMillis"),System.currentTimeMillis()))button(body,"Restore entry",()->call("POST","/groups/"+g.optString("id")+"/trash/"+archived.optString("id")+"/restore",obj(),data->{d.dismiss();if(undoExpense.equals(archived.optString("id"))&&undoGroup.equals(g.optString("id")))undoExpense="";updateUndoBanner();toast("Entry restored.");refresh();}));
         else label(body,"Only the original creator or group owner can restore an entry within 30 days of deletion.",14,MUTED,false);
     }
+    private void editProfileDialog(){
+        JSONObject user=state.optJSONObject("user");String currentName=user==null?"":user.optString("name");
+        LinearLayout b=column();
+        EditText nameField=input(b,"Display name",currentName,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        label(b,"Updates your name across your private profile and groups.",12,MUTED,false);
+        AlertDialog d=form("Edit display name",b);
+        button(b,"Save name",()->{
+            String clean;try{clean=AuthSecurity.sanitizeName(nameField.getText().toString());}catch(IllegalArgumentException ex){nameField.setError(ex.getMessage());return;}
+            call("POST","/auth/profile",obj("name",clean),data->{d.dismiss();toast("Display name updated.");refresh();});
+        });
+    }
+    private void changePasswordDialog(){
+        LinearLayout b=column();
+        EditText currentPw=passwordField(b,"Current password");
+        EditText newPw=passwordField(b,"New password (8+ characters)");
+        attachStrengthMeter(b,newPw);
+        EditText confirmPw=passwordField(b,"Confirm new password");
+        AlertDialog d=form("Change password",b);
+        button(b,"Update password",()->{
+            String cur=currentPw.getText().toString(),next=newPw.getText().toString();
+            if(cur.isEmpty()){currentPw.setError("Enter your current password");return;}
+            try{AuthSecurity.validateNewPassword(next);}catch(IllegalArgumentException ex){newPw.setError(ex.getMessage());return;}
+            try{AuthSecurity.validatePasswordMatch(next,confirmPw.getText().toString());}catch(IllegalArgumentException ex){confirmPw.setError(ex.getMessage());return;}
+            call("POST","/auth/password",obj("currentPassword",cur,"newPassword",next),data->{d.dismiss();toast("Password updated.");});
+        });
+    }
+    private void deleteAccountDialog(){
+        LinearLayout b=column();
+        label(b,"Deleting your account permanently removes your Firebase Auth login and private profile. Group expense records stay intact for other members.",13,ORANGE,false);
+        if(api.hasPasswordProvider()){
+            EditText currentPw=passwordField(b,"Confirm with your password");
+            AlertDialog d=form("Delete account?",b);
+            Button del=button(b,"Permanently delete account",()->{
+                String cur=currentPw.getText().toString();
+                if(cur.isEmpty()){currentPw.setError("Enter your password to confirm");return;}
+                String oldUid=api.uid();
+                call("POST","/auth/delete",obj("currentPassword",cur),data->{d.dismiss();clearAccountLocal(oldUid);toast("Account deleted.");render();});
+            });
+            del.setTextColor(Color.WHITE);del.setBackground(LiquidGlass.tintedRipple(this,colors,0xE8B91C1C,14,0x88FFAAAA));
+        }else{
+            AlertDialog d=form("Delete account?",b);
+            label(b,"Tap below to re-verify with Google and confirm permanent deletion.",13,MUTED,false);
+            Button del=button(b,"Re-verify with Google & delete",()->{d.dismiss();startGoogleSignIn(true);});
+            del.setTextColor(Color.WHITE);del.setBackground(LiquidGlass.tintedRipple(this,colors,0xE8B91C1C,14,0x88FFAAAA));
+        }
+    }
     private void account() {
-        label(content,"Your account",30,INK,true);JSONObject user=state.optJSONObject("user");LinearLayout c=card(content);
-        label(c,user==null?"Loading…":user.optString("name"),23,INK,true);label(c,user==null?"":user.optString("email"),15,MUTED,false);label(c,"Email verified",13,TEAL,true);
-        label(content,"Your private shared ledger",14,INK,true);label(content,"Groups sync automatically while the app is open. Each group keeps its own currency.",14,MUTED,false);
-        secondaryButton(content,"Appearance: "+UiTheme.choice(this),this::chooseTheme);
-        secondaryButton(content,"Export all expenses (CSV)",()->exportExpensesCsv(""));
-        button(content,"Notifications & reminders",()->NotificationSettings.show(this,state));
-        button(content,"Refresh all data",this::refresh);
-        button(content,"Sign out",()->new AlertDialog.Builder(this).setTitle("Sign out?").setMessage("Your groups will be here when you sign in again.").setNegativeButton("Stay",null).setPositiveButton("Sign out",(d,w)->{String oldUid=api.uid();call("POST","/auth/logout",obj(),data->{syncHandler.removeCallbacks(sync);prefs.edit().remove("cache-"+oldUid).remove("history-"+oldUid).apply();recoveryHistory=new JSONObject();state=new JSONObject();selectedGroup="";pendingEmail="";render();});}).show());
-        label(content,"SplitLedger · Android 7.0+\nNo advertisements. No subscriptions.",13,MUTED,false);
+        label(content,"Your account",28,INK,true);JSONObject user=state.optJSONObject("user");
+        LinearLayout c=card(content);
+        LinearLayout topRow=row();c.addView(topRow);
+        avatar(topRow,user==null?"?":user.optString("name"),false);
+        LinearLayout topCopy=column();topCopy.setPadding(dp(14),0,0,0);topRow.addView(topCopy,new LinearLayout.LayoutParams(0,-2,1));
+        label(topCopy,user==null?"Loading…":user.optString("name"),21,INK,true);
+        label(topCopy,user==null?"":user.optString("email"),13,MUTED,false);
+        label(c,"Verified · "+api.providersLabel(),12,TEAL,true);
+        TextView uidRow=label(c,"Account ID: "+AuthSecurity.shortUid(api.uid())+" (tap to copy)",12,MUTED,false);
+        uidRow.setOnClickListener(v->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("SplitLedger Account ID",api.uid()));toast("Account ID copied.");});
+
+        LinearLayout sec=card(content);
+        label(sec,"SECURITY & ACCOUNT",11,MUTED,true);
+        secondaryButton(sec,"Edit display name",this::editProfileDialog);
+        if(api.hasPasswordProvider())secondaryButton(sec,"Change password",this::changePasswordDialog);
+        boolean lockedOn=appLockEnabled();
+        secondaryButton(sec,"App lock (PIN / Biometrics): "+(lockedOn?"On":"Off"),()->{
+            if(!lockedOn&&!deviceSecure()){toast("Set up a phone PIN, pattern, or fingerprint in Android Settings first.");return;}
+            prefs.edit().putBoolean("app-lock-"+api.uid(),!lockedOn).apply();
+            toast(!lockedOn?"App lock enabled.":"App lock disabled.");
+            render();
+        });
+        String appCheckText=BuildConfig.APP_CHECK_ENABLED?(AppCheckInit.isActive()?"Active":"Configured"):"Optional (see SETUP.md)";
+        label(sec,"Firebase App Check: "+appCheckText,12,MUTED,false);
+
+        LinearLayout prefsCard=card(content);
+        label(prefsCard,"PREFERENCES & DATA",11,MUTED,true);
+        secondaryButton(prefsCard,"Appearance: "+UiTheme.choice(this),this::chooseTheme);
+        secondaryButton(prefsCard,"Export all expenses (CSV)",()->exportExpensesCsv(""));
+        button(prefsCard,"Notifications & reminders",()->NotificationSettings.show(this,state));
+        secondaryButton(prefsCard,"Refresh all data",this::refresh);
+
+        button(content,"Sign out",()->new AlertDialog.Builder(this).setTitle("Sign out?").setMessage("Your groups will be here when you sign in again.").setNegativeButton("Stay",null).setPositiveButton("Sign out",(d,w)->{String oldUid=api.uid();call("POST","/auth/logout",obj(),data->{clearAccountLocal(oldUid);render();});}).show());
+        Button delBtn=secondaryButton(content,"Delete account",this::deleteAccountDialog);
+        delBtn.setTextColor(ORANGE);
+        label(content,"SplitLedger v"+BuildConfig.VERSION_NAME+" · Android 7.0+\nNo advertisements. No subscriptions.",12,MUTED,false);
     }
     private void chooseTheme(){String[] choices={"Follow system","Light","Dark"},keys={"system","light","dark"};int selected=Arrays.asList(keys).indexOf(UiTheme.choice(this));new AlertDialog.Builder(this).setTitle("Appearance").setSingleChoiceItems(choices,Math.max(0,selected),(dialog,which)->{dialog.dismiss();UiTheme.save(this,keys[which]);}).setNegativeButton("Cancel",null).show();}
     @Override public void onBackPressed() { if(page.equals("History")&&!historyReturnGroup.isEmpty()){selectedGroup=group(historyReturnGroup)==null?"":historyReturnGroup;historyReturnGroup="";page="Groups";render();}else if(!selectedGroup.isEmpty()){selectedGroup="";render();}else if(!page.equals("Groups")){page="Groups";render();}else super.onBackPressed(); }

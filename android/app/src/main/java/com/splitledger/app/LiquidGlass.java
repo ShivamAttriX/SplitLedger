@@ -78,28 +78,28 @@ final class LiquidGlass {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            // Base atmospheric gradient matched to the SplitLedger sapphire glass logo
-            int top = dark ? 0xFF0A0F1F : 0xFFEDF2FA;
-            int mid = dark ? 0xFF0F172D : 0xFFF3F6FD;
-            int bot = dark ? 0xFF090D1A : 0xFFE8EEF8;
+            // Base atmospheric gradient: pure OLED obsidian black in dark mode, pearl mist in light mode
+            int top = dark ? 0xFF030304 : 0xFFF5F5F7;
+            int mid = dark ? 0xFF070709 : 0xFFFAFAFC;
+            int bot = dark ? 0xFF020203 : 0xFFECECF0;
             paint.setShader(new LinearGradient(0, 0, w, h, new int[]{top, mid, bot}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
 
             float dx = (float) Math.sin(phase) * w * 0.04f;
             float dy = (float) Math.cos(phase) * h * 0.03f;
 
-            // Top-left luminous sapphire aurora orb
-            drawOrb(canvas, w * 0.14f + dx, h * 0.12f + dy, Math.max(w, h) * 0.54f,
-                    dark ? 0x55436BFF : 0x446388FF);
-            // Top-right soft warm champagne-silver glint (mirrors logo edge highlight)
-            drawOrb(canvas, w * 0.90f - dx * 0.8f, h * 0.22f - dy * 0.6f, Math.max(w, h) * 0.44f,
-                    dark ? 0x2AE8D8C2 : 0x35F2DFC6);
-            // Center-left cool indigo refraction orb
-            drawOrb(canvas, w * 0.10f - dy * 0.5f, h * 0.60f + dx * 0.7f, Math.max(w, h) * 0.50f,
-                    dark ? 0x3A2E52C4 : 0x387FA2FF);
-            // Bottom-right periwinkle-violet orb
-            drawOrb(canvas, w * 0.86f + dx * 0.6f, h * 0.86f - dy * 0.9f, Math.max(w, h) * 0.56f,
-                    dark ? 0x4A5E7CE8 : 0x3C8A9CF2);
+            // Top-left smoked silver sheen (gives dark glass real refraction depth without blue)
+            drawOrb(canvas, w * 0.16f + dx, h * 0.10f + dy, Math.max(w, h) * 0.50f,
+                    dark ? 0x26D4D4DC : 0x35FFFFFF);
+            // Top-right ultra-subtle warm champagne glint
+            drawOrb(canvas, w * 0.88f - dx * 0.7f, h * 0.24f - dy * 0.5f, Math.max(w, h) * 0.44f,
+                    dark ? 0x1AE6D5BE : 0x2EEEDCC6);
+            // Center-left faint emerald aura (matches positive balances)
+            drawOrb(canvas, w * 0.12f - dy * 0.5f, h * 0.58f + dx * 0.6f, Math.max(w, h) * 0.46f,
+                    dark ? 0x1652D8A3 : 0x2234D399);
+            // Bottom-right graphite-pearl depth orb
+            drawOrb(canvas, w * 0.86f + dx * 0.6f, h * 0.84f - dy * 0.8f, Math.max(w, h) * 0.52f,
+                    dark ? 0x22A8A8B8 : 0x2AD4D4DC);
 
             paint.setShader(null);
         }
@@ -166,10 +166,10 @@ final class LiquidGlass {
                 glossPaint.setShader(new LinearGradient(rect.left, rect.top, rect.right * 0.65f, rect.top + rect.height() * 0.6f,
                         new int[]{specTop, specMid, specEnd}, new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
 
-                // Rim light (strong top-left specular edge, subtle sapphire bottom-right)
-                int rimTop = accentRim != 0 ? accentRim : withAlpha(Color.WHITE, dark ? 115 : 230);
-                int rimMid = withAlpha(dark ? 0xFFCFE0FF : 0xFFFFFFFF, dark ? 42 : 120);
-                int rimBot = withAlpha(dark ? 0xFF7FA6FF : 0xFF3B62E6, dark ? 68 : 42);
+                // Rim light (crisp silver-white specular edge fading cleanly to smoked hairline)
+                int rimTop = accentRim != 0 ? accentRim : withAlpha(Color.WHITE, dark ? 96 : 235);
+                int rimMid = withAlpha(Color.WHITE, dark ? 30 : 115);
+                int rimBot = withAlpha(dark ? 0xFFFFFFFF : 0xFF18181B, dark ? 22 : 28);
                 rimPaint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
                         new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
 
@@ -222,8 +222,8 @@ final class LiquidGlass {
     }
 
     static Drawable card(Context c, ThemeColors colors, int radiusDp) {
-        int tint = colors.dark ? withAlpha(0xFF151E36, 184) : withAlpha(0xFFFFFFFF, 186);
-        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1), 1.0f, 0);
+        int tint = colors.dark ? withAlpha(0xFF141417, 206) : withAlpha(0xFFFFFFFF, 198);
+        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1), colors.dark ? 0.78f : 1.0f, 0);
     }
 
     static Drawable cardRipple(Context c, ThemeColors colors, int radiusDp) {
@@ -238,38 +238,44 @@ final class LiquidGlass {
         return new RippleDrawable(ColorStateList.valueOf(colors.ripple), base, mask);
     }
 
+    static Drawable primaryFab(Context c, ThemeColors colors) {
+        int fill = colors.dark ? withAlpha(0xFFF2F2F5, 216) : withAlpha(0xFF18181B, 224);
+        int rim = withAlpha(Color.WHITE, colors.dark ? 235 : 130);
+        return tintedRipple(c, colors, fill, 28, rim);
+    }
+
     static Drawable primaryButton(Context c, ThemeColors colors, int radiusDp) {
-        int fill = withAlpha(colors.primary, colors.dark ? 226 : 232);
-        int rim = withAlpha(Color.WHITE, colors.dark ? 120 : 185);
+        int fill = withAlpha(colors.primary, colors.dark ? 242 : 242);
+        int rim = withAlpha(Color.WHITE, colors.dark ? 220 : 85);
         return tintedRipple(c, colors, fill, radiusDp, rim);
     }
 
     static Drawable navDock(Context c, ThemeColors colors) {
-        int tint = colors.dark ? withAlpha(0xFF121A30, 214) : withAlpha(0xFFFFFFFF, 212);
-        return new GlassDrawable(colors.dark, tint, dp(c, 26), dp(c, 1), 1.1f, 0);
+        int tint = colors.dark ? withAlpha(0xFF101013, 226) : withAlpha(0xFFFFFFFF, 220);
+        return new GlassDrawable(colors.dark, tint, dp(c, 28), dp(c, 1), colors.dark ? 0.9f : 1.1f, 0);
     }
 
     static Drawable activeTabPill(Context c, ThemeColors colors) {
-        int tint = colors.dark ? withAlpha(colors.accent, 58) : withAlpha(colors.primary, 36);
-        int rim = withAlpha(colors.accent, colors.dark ? 140 : 110);
-        return tintedRipple(c, colors, tint, 20, rim);
+        int tint = colors.dark ? withAlpha(0xFFFFFFFF, 30) : withAlpha(0xFF18181B, 22);
+        int rim = withAlpha(colors.dark ? 0xFFFFFFFF : 0xFF18181B, colors.dark ? 78 : 48);
+        return tintedRipple(c, colors, tint, 22, rim);
     }
 
     static Drawable inputField(Context c, ThemeColors colors, int radiusDp) {
-        int tint = colors.dark ? withAlpha(0xFF1B2642, 182) : withAlpha(0xFFF3F6FD, 195);
-        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1), 0.7f, 0);
+        int tint = colors.dark ? withAlpha(0xFF1B1B1F, 210) : withAlpha(0xFFF2F2F5, 205);
+        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1), 0.6f, 0);
     }
 
     static Drawable dialogSurface(Context c, ThemeColors colors, int radiusDp) {
-        int tint = colors.dark ? withAlpha(0xFF121A30, 244) : withAlpha(0xFFF8FAFF, 246);
-        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1.2f), 1.0f, 0);
+        int tint = colors.dark ? withAlpha(0xFF111114, 248) : withAlpha(0xFFFAFAFC, 248);
+        return new GlassDrawable(colors.dark, tint, dp(c, radiusDp), dp(c, 1.2f), 0.85f, 0);
     }
 
     static Drawable chip(Context c, ThemeColors colors, boolean selected, int radiusDp) {
         int tint = selected
-                ? withAlpha(colors.primary, colors.dark ? 228 : 235)
-                : (colors.dark ? withAlpha(0xFF1E2945, 178) : withAlpha(0xFFFFFFFF, 175));
-        int rim = selected ? withAlpha(Color.WHITE, 165) : 0;
+                ? withAlpha(colors.primary, colors.dark ? 240 : 242)
+                : (colors.dark ? withAlpha(0xFF1D1D22, 204) : withAlpha(0xFFFFFFFF, 192));
+        int rim = selected ? withAlpha(Color.WHITE, colors.dark ? 210 : 80) : 0;
         return tintedRipple(c, colors, tint, radiusDp, rim);
     }
 

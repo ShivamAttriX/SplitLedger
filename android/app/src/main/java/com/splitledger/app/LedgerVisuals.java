@@ -19,6 +19,8 @@ final class LedgerVisuals {
             case "people":c.drawCircle(9,7,3,p);c.drawArc(3,12,15,24,180,180,false,p);c.drawArc(14,4,21,11,270,180,false,p);c.drawArc(15,13,23,23,270,90,false,p);break;
             case "person":c.drawCircle(12,7,4,p);c.drawArc(4,13,20,28,180,180,false,p);break;
             case "history":c.drawCircle(12,12,9,p);path.moveTo(12,6);path.lineTo(12,12);path.lineTo(16,14);break;
+            case "refresh":c.drawArc(4,4,20,20,30,295,false,p);path.moveTo(18.5f,4.5f);path.lineTo(18.8f,9.5f);path.lineTo(13.8f,9.2f);break;
+            case "chevron":path.moveTo(9,6);path.lineTo(15,12);path.lineTo(9,18);break;
             case "plus":path.moveTo(12,5);path.lineTo(12,19);path.moveTo(5,12);path.lineTo(19,12);break;
             case "back":path.moveTo(14,5);path.lineTo(7,12);path.lineTo(14,19);path.moveTo(7,12);path.lineTo(21,12);break;
             case "check":path.moveTo(4,12);path.lineTo(9,17);path.lineTo(20,6);break;
@@ -38,7 +40,7 @@ final class LedgerVisuals {
         public void setAlpha(int a){p.setAlpha(a);}public void setColorFilter(ColorFilter f){p.setColorFilter(f);}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
 
-    /** Refractive sapphire-indigo glass group banner matched to the SplitLedger logo. */
+    /** Smoked obsidian-graphite glass group banner with silver rim and subtle emerald glow. */
     static final class Banner extends Drawable {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -51,30 +53,29 @@ final class LedgerVisuals {
             clip.reset();clip.addRoundRect(1f,1f,w-1f,h-1f,r,r,Path.Direction.CW);
             c.clipPath(clip);
 
-            // Base deep sapphire glass gradient
-            p.setShader(new LinearGradient(0,0,w,h,new int[]{0xEC132046,0xEC24429C,0xEC151E3B},new float[]{0f,0.52f,1f},Shader.TileMode.CLAMP));
+            // Base obsidian-graphite gradient
+            p.setShader(new LinearGradient(0,0,w,h,new int[]{0xF2101013,0xF21D1D23,0xF20D0D10},new float[]{0f,0.52f,1f},Shader.TileMode.CLAMP));
             c.drawRect(0,0,w,h,p);
             p.setShader(null);
 
-            // Luminous periwinkle refraction orb (bottom-right)
-            p.setShader(new RadialGradient(w*0.86f,h*0.82f,h*0.95f,new int[]{0x887BA4FF,0x007BA4FF},null,Shader.TileMode.CLAMP));
-            c.drawCircle(w*0.86f,h*0.82f,h*0.95f,p);
-            // Soft warm champagne rim glow (top-right, mirrors logo highlight)
-            p.setShader(new RadialGradient(w*0.18f,h*0.1f,h*0.85f,new int[]{0x44EADCC8,0x00EADCC8},null,Shader.TileMode.CLAMP));
-            c.drawCircle(w*0.18f,h*0.1f,h*0.85f,p);
+            // Subtle emerald glow bottom-right + champagne highlight top-left
+            p.setShader(new RadialGradient(w*0.88f,h*0.84f,h*0.95f,new int[]{0x446CE5B5,0x006CE5B5},null,Shader.TileMode.CLAMP));
+            c.drawCircle(w*0.88f,h*0.84f,h*0.95f,p);
+            p.setShader(new RadialGradient(w*0.16f,h*0.12f,h*0.82f,new int[]{0x38F2E4CE,0x00F2E4CE},null,Shader.TileMode.CLAMP));
+            c.drawCircle(w*0.16f,h*0.12f,h*0.82f,p);
 
-            // Diagonal glass prism facet
-            p.setShader(new LinearGradient(w*0.2f,0,w*0.75f,h,new int[]{0x38FFFFFF,0x08FFFFFF},null,Shader.TileMode.CLAMP));
+            // Diagonal smoked prism facet
+            p.setShader(new LinearGradient(w*0.2f,0,w*0.75f,h,new int[]{0x28FFFFFF,0x04FFFFFF},null,Shader.TileMode.CLAMP));
             Path a=new Path();a.moveTo(w*.40f,0);a.lineTo(w*.74f,0);a.lineTo(w*.48f,h);a.lineTo(w*.14f,h);a.close();c.drawPath(a,p);
 
             // Top specular sheen
-            p.setShader(new LinearGradient(0,0,0,h*0.52f,new int[]{0x44FFFFFF,0x00FFFFFF},null,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,w,h*0.52f,p);
+            p.setShader(new LinearGradient(0,0,0,h*0.50f,new int[]{0x2EFFFFFF,0x00FFFFFF},null,Shader.TileMode.CLAMP));
+            c.drawRect(0,0,w,h*0.50f,p);
             p.setShader(null);
             c.restoreToCount(save);
 
-            // Hairline specular border
-            rim.setShader(new LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0xCCFFFFFF,0x44C8DAFF,0x777AA6FF},new float[]{0f,0.5f,1f},Shader.TileMode.CLAMP));
+            // Crisp silver hairline border
+            rim.setShader(new LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{0xAAFFFFFF,0x28FFFFFF,0x446CE5B5},new float[]{0f,0.55f,1f},Shader.TileMode.CLAMP));
             c.drawRoundRect(b.left+1f,b.top+1f,b.right-1f,b.bottom-1f,r,r,rim);
         }
         public void setAlpha(int a){}public void setColorFilter(ColorFilter f){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
@@ -97,13 +98,13 @@ final class LedgerVisuals {
 
                 // Frosted track
                 float top=y+10*d,bot=top+barH;
-                p.setColor(LiquidGlass.withAlpha(colors.dark?0xFFFFFFFF:0xFF14245C,colors.dark?26:18));
+                p.setColor(LiquidGlass.withAlpha(colors.dark?0xFFFFFFFF:0xFF18181B,colors.dark?22:18));
                 c.drawRoundRect(0,top,getWidth(),bot,r,r,p);
 
-                // Glossy sapphire gradient bar fill
+                // Glossy emerald-platinum gradient bar fill
                 float fillW=Math.max(barH,(float)(getWidth()*amounts.get(i)/(double)max));
-                int startCol=colors.dark?0xFF3E6BFF:0xFF2849B8;
-                int endCol=colors.dark?0xFF8AB2FF:0xFF5E88FF;
+                int startCol=colors.dark?0xFF34C78D:0xFF065F46;
+                int endCol=colors.dark?0xFF8EF5CA:0xFF10B981;
                 p.setShader(new LinearGradient(0,top,fillW,top,startCol,endCol,Shader.TileMode.CLAMP));
                 c.drawRoundRect(0,top,Math.min(getWidth(),fillW),bot,r,r,p);
 

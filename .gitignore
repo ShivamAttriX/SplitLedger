@@ -9,6 +9,9 @@ android/signing/
 .env.*
 !.env.example
 !*.env.example
+!google-services.json.example
+!.firebaserc.example
+!gradle.properties.example
 server/.env
 serviceAccount*.json
 *firebase-adminsdk*.json
@@ -21,8 +24,11 @@ serviceAccount*.json
 .tools/
 **/node_modules/
 firebase/.firebase/
+firebase/.firebaserc.local
+.gradle/
 android/.gradle/
 android/local.properties
+*.hprof
 
 # Build outputs and packaged binaries
 android/**/build/

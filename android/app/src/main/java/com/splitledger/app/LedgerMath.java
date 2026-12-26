@@ -15,6 +15,7 @@ final class LedgerMath {
     }
     static long[] split(long total, List<String> people, String mode, List<String> values) {
         int size=people.size();
+        if (total <= 0) throw new IllegalArgumentException("Amount must be greater than zero.");
         if(size==0||size>7||new HashSet<>(people).size()!=size)throw new IllegalArgumentException("Choose 1 to 7 different participants.");
         if(!Arrays.asList("equal","exact","percent","shares").contains(mode))throw new IllegalArgumentException("Choose a valid split method.");
         long[] result=new long[size],weights=new long[size],remainders=new long[size];
