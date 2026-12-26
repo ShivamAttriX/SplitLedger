@@ -7,6 +7,8 @@ store-password.txt
 android/signing/
 .env
 .env.*
+!.env.example
+!*.env.example
 server/.env
 serviceAccount*.json
 *firebase-adminsdk*.json
