@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join your group · SplitLedger</title>
+  <link rel="stylesheet" href="/invite.css">
+  <script src="/invite.js" defer></script>
+</head>
+<body>
+  <main>
+    <a class="brand" href="/">S / <span>SplitLedger</span></a>
+    <p class="eyebrow">SHARED EXPENSES, LESS HASSLE</p>
+    <h1 id="title">Your group is waiting.</h1>
+    <p id="description" class="description">Open your invitation in SplitLedger and join using the email address your friend invited.</p>
+    <section class="card">
+      <a id="open-app" class="button" hidden>Open invitation in SplitLedger</a>
+      <a class="button secondary" href="/downloads/SplitLedger.apk">Download Android app</a>
+      <p class="small">Android 7.0 or newer. Install the APK, create an account, and verify your email.</p>
+      <div id="code-panel" hidden>
+        <hr>
+        <h2>Prefer to paste a code?</h2>
+        <p>In the app, go to <strong>Friends → Paste invitation link or code</strong>.</p>
+        <code id="invite-code"></code>
+        <button id="copy-code" class="button secondary" type="button">Copy invitation code</button>
+        <p id="copy-status" class="small" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <p class="footer">You’ll review the invitation before joining. Only the invited email address can accept it.</p>
+  </main>
+</body>
+</html>

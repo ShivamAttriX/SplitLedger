@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "primary_teal",
+      "group": "theme",
+      "value": "#1CC29F",
+      "source": "resources.arsc color/palette_teal_50"
+    },
+    {
+      "name": "positive_balance_teal",
+      "group": "theme",
+      "value": "#18A582",
+      "source": "resources.arsc color/palette_teal_40"
+    },
+    {
+      "name": "negative_balance_orange",
+      "group": "theme",
+      "value": "#F96817",
+      "source": "resources.arsc color/palette_orange_50"
+    },
+    {
+      "name": "destructive_red",
+      "group": "theme",
+      "value": "#C92149",
+      "source": "resources.arsc color/palette_red_50"
+    },
+    {
+      "name": "light_background",
+      "group": "theme",
+      "value": "#F8F8FA",
+      "source": "resources.arsc color/palette_gray_99"
+    },
+    {
+      "name": "dark_background",
+      "group": "theme",
+      "value": "#202224",
+      "source": "resources.arsc color/palette_gray_10"
+    },
+    {
+      "name": "amount_equality_epsilon",
+      "group": "math",
+      "value": 0.00001,
+      "source": "classes5.dex CurrencyModel$Companion.isEqualToZero method_id=16127 code_off=0x227d44"
+    },
+    {
+      "name": "penny_decimal_scale",
+      "group": "math",
+      "value": 2,
+      "unit": "digits",
+      "source": "classes5.dex MathUtils.roundedToPennies method_id=18666 code_off=0x24fd6c"
+    },
+    {
+      "name": "penny_rounding_mode",
+      "group": "math",
+      "value": "HALF_UP",
+      "source": "classes5.dex ValueConversionsKt.toCurrencyBigDecimal method_id=10261 code_off=0x1ccf6c"
+    },
+    {
+      "name": "hamilton_remainder_increment",
+      "group": "math",
+      "value": 0.01,
+      "source": "classes5.dex MathUtils.divideByWeight method_id=18661 code_off=0x24fda4"
+    },
+    {
+      "name": "split_modes",
+      "group": "splitting",
+      "value": "EQUAL,UNEQUAL,PERCENT,SHARES,ADJUSTMENT,ITEMIZED",
+      "source": "classes4.dex SplitChoicesValueExtensionsKt.calculateOwedShares method_id=23294 code_off=0x29bdd4"
+    },
+    {
+      "name": "percent_total_required",
+      "group": "splitting",
+      "value": 100.0,
+      "unit": "%",
+      "source": "resources.arsc split_by_percent_over_one_hundred / split_by_percent_under_one_hundred"
+    },
+    {
+      "name": "min_total_shares",
+      "group": "splitting",
+      "value": 1,
+      "unit": "shares",
+      "source": "resources.arsc split_by_shares_at_least_one_share_error_message"
+    },
+    {
+      "name": "each_person_paid_for_themselves_supported",
+      "group": "splitting",
+      "value": true,
+      "source": "classes4.dex SplitChoicesValueExtensionsKt.calculatePaidShares method_id=23295 code_off=0x29bfd0"
+    },
+    {
+      "name": "itemized_tax_tip_distribution",
+      "group": "splitting",
+      "value": "proportional_to_subtotal",
+      "source": "resources.arsc 'Distributed according to each person’s share of the subtotal.'"
+    },
+    {
+      "name": "group_types",
+      "group": "groups",
+      "value": "Home,Trip,Couple,Other",
+      "source": "classes4.dex LayoutGroupTypeButtonBinding"
+    },
+    {
+      "name": "repeat_intervals",
+      "group": "expenses",
+      "value": "Never,Weekly,Fortnightly,Monthly,Yearly",
+      "source": "resources.arsc Weekly/Fortnightly/Monthly/Yearly"
+    },
+    {
+      "name": "chart_types_unlocked",
+      "group": "pro_unlocked",
+      "value": "EXPENSE,FRIEND,GROUP",
+      "source": "classes5.dex ProFeatureUtils.loadCharts method_id=18883 code_off=0x253c28"
+    },
+    {
+      "name": "daily_expense_limit_removed",
+      "group": "pro_unlocked",
+      "value": true,
+      "source": "user request: no payment wall"
+    },
+    {
+      "name": "ads_enabled",
+      "group": "ads_removed",
+      "value": false,
+      "source": "classes5.dex ProFeatureUtils.showProFeatureAd code_off=0x253c9c (removed)"
+    },
+    {
+      "name": "offline_fx_rates_base_usd",
+      "group": "currency",
+      "value": "USD:1.0,EUR:0.92,GBP:0.79,INR:84.5,CAD:1.39,AUD:1.54,JPY:151.0,CHF:0.88,SGD:1.34,MXN:20.2",
+      "estimated": true
+    }
+  ]
+}

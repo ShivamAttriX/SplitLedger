@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">SplitLedger</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connection_ready">Connected</string>
+    <string name="connection_retry">Could not refresh · tap Refresh to retry</string>
+    <string name="loading_request">Working on it…</string>
+    <string name="loading_wait">Please wait a moment.</string>
+    <string name="loading_slow">This is taking longer than usual. Please keep the app open.</string>
+    <string name="loading_signup">Creating your account…</string>
+    <string name="loading_signin">Signing you in…</string>
+    <string name="loading_verify">Checking your email verification…</string>
+    <string name="loading_email">Sending verification email…</string>
+    <string name="loading_reset">Sending password reset email…</string>
+    <string name="loading_signout">Signing you out…</string>
+    <string name="loading_refresh">Refreshing your groups…</string>
+    <string name="loading_group">Creating your group…</string>
+    <string name="loading_invite">Preparing your invitation…</string>
+    <string name="loading_join">Joining the group…</string>
+    <string name="loading_invitation_update">Updating your invitation…</string>
+    <string name="loading_delete">Deleting the entry…</string>
+    <string name="loading_payment">Recording your payment…</string>
+    <string name="loading_expense">Saving your expense…</string>
+    <string name="loading_history">Loading history…</string>
+    <string name="loading_restore">Restoring your entry…</string>
+    <string name="undo">Undo</string>
+    <string name="entry_moved_to_deleted">Moved to Recently deleted</string>
+    <string name="refresh_history">Refresh</string>
+    <string name="transactions">Transactions</string>
+    <string name="recently_deleted">Recently deleted</string>
+    <string name="search_history">Search description, group or date</string>
+    <string name="history_empty">No matching transactions. Add an expense from Home.</string>
+    <string name="deleted_empty">No matching deleted entries from the last 30 days.</string>
+    <string name="recovery_rules_needed">Publish the updated Firestore rules to enable Recently deleted and recovery.</string>
+</resources>

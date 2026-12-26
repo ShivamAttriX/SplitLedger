@@ -1,0 +1,57 @@
+{
+  "version": 5,
+  "name": "Splitwise",
+  "request": "build the same app with same features but with no payment wall or advertisements",
+  "target": {
+    "kind": "local",
+    "path": "D:\\Vibe Coding\\New Folder\\Splitwise.apk"
+  },
+  "stack": "Rust + egui (eframe)",
+  "status": "ready",
+  "note": "Ready: 2 of 3 checks pass; 1 comparison remains unverified.",
+  "created_ms": 1796313195470,
+  "updated_ms": 1796316725936,
+  "checks": [
+    {
+      "round": 1,
+      "check": "build",
+      "passed": true,
+      "similarity": null,
+      "note": "Build succeeded.",
+      "artifacts": [],
+      "at_ms": 1796316720227
+    },
+    {
+      "round": 1,
+      "check": "app-screenshot",
+      "passed": true,
+      "similarity": null,
+      "note": "The program starts and draws (1180×760). It looks about 60% like reference/picture-1.webp.",
+      "artifacts": [
+        "checks\\round-1\\screenshot.png"
+      ],
+      "at_ms": 1796316725929
+    },
+    {
+      "round": 1,
+      "check": "mechanics",
+      "passed": true,
+      "similarity": null,
+      "note": "app/mechanics.json has 21 values (20 with a source, 1 estimated). The sheet is readable; its behavior is unverified. No runtime measurement was compared with these values. A source literal or a core-loop self-test alone cannot establish that the build uses them.",
+      "artifacts": [],
+      "at_ms": 1796316725931,
+      "unknowns": [
+        "Mechanics behavior has not been measured against app/mechanics.json."
+      ]
+    }
+  ],
+  "agent_session": "a3935eab-da80-4f61-8a7f-221c56d5a771",
+  "agent_session_by": "antigravity",
+  "agent_session_deep": true,
+  "capture_deep": true,
+  "allowed_actions": [],
+  "last_reply": "1. **What changed:** Disassembled the original Android app's compiled Dalvik bytecode and resource tables directly to extract the exact numeric tolerances, penny-rounding rules, Hamilton largest-remainder proportional division, adjustment-split math, multi-payer \"each person paid for themselves\" behavior, and Pro/ad feature flags, recorded them with their bytecode method offsets in the mechanics sheet, and updated the desktop app's percentage validation tolerance and multi-payer options to match before rebuilding.\n2. **Tests/results:** The rebuilt executable compiled with zero warnings, all six unit tests covering equal, percentage, share, adjustment, itemized receipt, and debt-simplification calculations passed, and the automated screenshot capture rendered and saved the live window cleanly.\n3. **Any remaining issues:** Craft Anything's Ghidra/native MCP tools (`core_target_open`, `native_strings_find`, and `native_function_pseudocode`) were not connected in this session, so native ARM shared libraries inside the package could not be opened through Ghidra and were bypassed in favor of direct Dalvik bytecode disassembly; live server exchange rates remain offline estimates. Next, you could ask to add a CSV importer for existing Splitwise group exports.",
+  "asset_budget_usd": 5.0,
+  "generate_assets": false,
+  "builder": "Antigravity"
+}

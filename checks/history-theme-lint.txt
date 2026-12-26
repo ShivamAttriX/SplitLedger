@@ -1,0 +1,38 @@
+D:\Vibe Coding\SplitApp\android\app\build.gradle:31: Warning: A newer version of com.google.firebase:firebase-bom than 34.10.0 is available: 35.2.0 [GradleDependency]
+    implementation platform('com.google.firebase:firebase-bom:34.10.0')
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\build.gradle:34: Warning: A newer version of androidx.work:work-runtime than 2.10.1 is available: 2.12.0 [GradleDependency]
+    implementation 'androidx.work:work-runtime:2.10.1'
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "GradleDependency":
+   This detector looks for usages of libraries where the version you are using
+   is not the current stable release. Using older versions is fine, and there
+   are cases where you deliberately want to stick with an older version.
+   However, you may simply not be aware that a more recent version is
+   available, and that is what this lint check helps find.
+
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\LedgerHistoryAdapter.java:37: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        Row row=getItem(position);h.title.setText(row.expense.optString("description"));h.amount.setText(NotificationPresenter.money(row.expense.optLong("cents"),row.expense.optString("currency")));h.subtitle.setText(row.groupName+" · "+row.subtitle);
+                                                                                                                                                                                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\NotificationSettings.java:28: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        Switch expenses=new Switch(a);expenses.setText("New expenses from other members");expenses.setPadding(0,dp(a,12),0,dp(a,12));expenses.setChecked(ReminderStore.expenses(a,uid));body.addView(expenses);
+                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\NotificationSettings.java:34: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        CheckBox settled=new CheckBox(a);settled.setText("Skip reminders when all balances are settled");settled.setChecked(ReminderStore.skipSettled(a,uid));body.addView(settled);settled.setOnCheckedChangeListener((v,on)->ReminderStore.prefs(a).edit().putBoolean("skip-settled-"+uid,on).apply());
+                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetTextI18n":
+   When calling TextView#setText
+   * Never call Number#toString() to format numbers; it will not handle
+   fraction separators and locale-specific digits properly. Consider using
+   String#format with proper format specifications (%d or %f) instead.
+   * Do not pass a string literal (e.g. "Hello") to display text. Hardcoded
+   text can not be properly translated to other languages. Consider using
+   Android resource strings instead.
+   * Do not build messages by concatenating text chunks. Such messages can not
+   be properly translated.
+
+   https://developer.android.com/guide/topics/resources/localization.html
+
+0 errors, 5 warnings

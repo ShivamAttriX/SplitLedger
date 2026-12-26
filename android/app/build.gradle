@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+
+android {
+    useLibrary 'android.test.runner', false
+    useLibrary 'android.test.base', false
+    namespace 'com.splitledger.app'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.splitledger.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 7
+        versionName '1.5.0'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    lint { abortOnError true }
+}
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:34.10.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
+    implementation 'androidx.work:work-runtime:2.10.1'
+    implementation 'com.google.guava:guava:33.3.1-android'
+    testImplementation 'junit:junit:4.13.2'
+}

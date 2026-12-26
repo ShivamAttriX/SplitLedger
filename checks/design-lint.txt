@@ -1,0 +1,57 @@
+D:\Vibe Coding\SplitApp\android\app\build.gradle:31: Warning: A newer version of com.google.firebase:firebase-bom than 34.10.0 is available: 35.2.0 [GradleDependency]
+    implementation platform('com.google.firebase:firebase-bom:34.10.0')
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\build.gradle:34: Warning: A newer version of androidx.work:work-runtime than 2.10.1 is available: 2.12.0 [GradleDependency]
+    implementation 'androidx.work:work-runtime:2.10.1'
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "GradleDependency":
+   This detector looks for usages of libraries where the version you are using
+   is not the current stable release. Using older versions is fine, and there
+   are cases where you deliberately want to stick with an older version.
+   However, you may simply not be aware that a more recent version is
+   available, and that is what this lint check helps find.
+
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\LedgerVisuals.java:42: Warning: Custom view Bars is missing constructor used by tools: (Context) or (Context,AttributeSet) or (Context,AttributeSet,int) [ViewConstructor]
+    static final class Bars extends View {
+                       ~~~~
+
+   Explanation for issues of type "ViewConstructor":
+   Some layout tools (such as the Android layout editor) need to find a
+   constructor with one of the following signatures:
+   * View(Context context)
+   * View(Context context, AttributeSet attrs)
+   * View(Context context, AttributeSet attrs, int defStyle)
+
+   If your custom view needs to perform initialization which does not apply
+   when used in a layout editor, you can surround the given code with a check
+   to see if View#isInEditMode() is false, since that method will return false
+   at runtime but true within a user interface editor.
+
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\LedgerHistoryAdapter.java:34: Warning: Do not concatenate text displayed with setText. Use resource string with placeholders. [SetTextI18n]
+        h.subtitle.setText(r.groupName+" · "+(r.deleted()?r.subtitle:payer));long net=paid-owed;boolean payment=e.optString("mode").equals("payment");h.contribution.setText(r.deleted()?"Deleted · review":net==0?"Your share":payment?(net>0?"You paid":"You received"):(net>0?"You lent":"You borrowed"));h.amount.setText(NotificationPresenter.money(r.deleted()?e.optLong("cents"):net==0?owed:Math.abs(net),e.optString("currency")));h.amount.setTextColor(r.deleted()?colors.muted:net<0&&!payment?colors.debt:colors.accent);convert.setContentDescription(month+". "+date+". "+e.optString("description")+". "+h.subtitle.getText()+". "+h.contribution.getText()+" "+h.amount.getText());return convert;
+                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\MainActivity.java:367: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        LinearLayout last=row();b.addView(last);compactAction(last,"Clear",false,()->expression.setText(""));compactAction(last,"=",false,()->{try{expression.setText(AmountCalculator.evaluate(expression.getText().toString()));expression.setSelection(expression.length());hint.setText("Calculation ready");}catch(IllegalArgumentException e){hint.setText(e.getMessage());}});button(b,"Use amount",()->{try{String amount=AmountCalculator.evaluate(expression.getText().toString());LedgerMath.amount(amount);target.setText(amount);target.setSelection(target.length());d.dismiss();}catch(IllegalArgumentException e){hint.setText(e.getMessage());}});
+                                                                                                                                                                                                                                                                                            ~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\NotificationSettings.java:28: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        Switch expenses=new Switch(a);expenses.setText("New expenses from other members");expenses.setPadding(0,dp(a,12),0,dp(a,12));expenses.setChecked(ReminderStore.expenses(a,uid));body.addView(expenses);
+                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+D:\Vibe Coding\SplitApp\android\app\src\main\java\com\splitledger\app\NotificationSettings.java:34: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        CheckBox settled=new CheckBox(a);settled.setText("Skip reminders when all balances are settled");settled.setChecked(ReminderStore.skipSettled(a,uid));body.addView(settled);settled.setOnCheckedChangeListener((v,on)->ReminderStore.prefs(a).edit().putBoolean("skip-settled-"+uid,on).apply());
+                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetTextI18n":
+   When calling TextView#setText
+   * Never call Number#toString() to format numbers; it will not handle
+   fraction separators and locale-specific digits properly. Consider using
+   String#format with proper format specifications (%d or %f) instead.
+   * Do not pass a string literal (e.g. "Hello") to display text. Hardcoded
+   text can not be properly translated to other languages. Consider using
+   Android resource strings instead.
+   * Do not build messages by concatenating text chunks. Such messages can not
+   be properly translated.
+
+   https://developer.android.com/guide/topics/resources/localization.html
+
+0 errors, 7 warnings

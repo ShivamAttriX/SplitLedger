@@ -1,0 +1,8 @@
+package com.splitledger.app;
+import java.util.*;import org.junit.Test;import static org.junit.Assert.*;
+public class LedgerInsightsTest {
+ @Test public void paymentsNeverInflateExpenseOrShareTotals(){LedgerInsights.Result r=LedgerInsights.summarize(Arrays.asList(new LedgerInsights.Entry("2026-12-07",101,51,false),new LedgerInsights.Entry("2026-12-08",9000,9000,true),new LedgerInsights.Entry("2026-11-08",200,100,false)));assertEquals(301,r.expenses);assertEquals(151,r.share);assertEquals(9000,r.payments);assertEquals(2,r.count);assertEquals(Arrays.asList("2026-11","2026-12"),new ArrayList<>(r.months.keySet()));assertEquals(Long.valueOf(101),r.months.get("2026-12"));}
+ @Test public void monthlyAmountsConserveIntegerCents(){LedgerInsights.Result r=LedgerInsights.summarize(Arrays.asList(new LedgerInsights.Entry("2026-12-07",9999999999L,33,false),new LedgerInsights.Entry("2026-12-08",1,1,false)));assertEquals(10000000000L,r.expenses);assertEquals(Long.valueOf(r.expenses),r.months.get("2026-12"));assertEquals(0,LedgerInsights.summarize(Collections.emptyList()).count);}
+ @Test public void calculatorUsesDecimalsAndPrecedence(){assertEquals("14.00",AmountCalculator.evaluate("2+3×4"));assertEquals("0.30",AmountCalculator.evaluate("0.1+0.2"));assertEquals("33.33",AmountCalculator.evaluate("100÷3"));assertEquals("1.01",AmountCalculator.evaluate("1.005"));assertEquals("3.00",AmountCalculator.evaluate("5-2"));}
+ @Test public void calculatorRejectsIncompleteZeroAndNegativeAmounts(){for(String value:new String[]{"", "2+", "1/0", "2-5", "0", "2..3", "2+garbage", "0.001", "99999999+1"}){try{AmountCalculator.evaluate(value);fail(value);}catch(IllegalArgumentException expected){}}}
+}

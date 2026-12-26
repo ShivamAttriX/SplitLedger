@@ -1,0 +1,50 @@
+# Secrets, signing keys, and environment files
+*.keystore
+*.jks
+*.p12
+*.key
+store-password.txt
+android/signing/
+.env
+.env.*
+server/.env
+serviceAccount*.json
+*firebase-adminsdk*.json
+# Keep public root CA certs bundled in Android resources
+*.pem
+!android/app/src/main/res/raw/isrg_root_x1.pem
+!android/app/src/main/res/raw/isrg_root_x2.pem
+
+# Local toolchains and caches
+.tools/
+**/node_modules/
+firebase/.firebase/
+android/.gradle/
+android/local.properties
+
+# Build outputs and packaged binaries
+android/**/build/
+android/app/release/
+app/target/
+*.apk
+*.aab
+*.idsig
+dist/*.apk
+dist/*.idsig
+firebase/public/downloads/*.apk
+
+# Local data and logs
+server/data/
+**/splitledger_data.json
+*.log
+build-activity.log
+firebase/*-debug.log
+usage.json
+
+# IDE and OS metadata
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

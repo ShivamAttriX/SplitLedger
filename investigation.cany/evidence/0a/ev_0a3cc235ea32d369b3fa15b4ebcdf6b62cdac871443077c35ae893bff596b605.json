@@ -1,0 +1,52 @@
+{
+  "id": "ev_0a3cc235ea32d369b3fa15b4ebcdf6b62cdac871443077c35ae893bff596b605",
+  "subject": {
+    "kind": "apk",
+    "sha256": "a1a60c4d7fcdfd83830f691bc9d4b2bcb5ea06b0e666a0cc2972922c25f1cb86",
+    "name": "Splitwise.apk"
+  },
+  "operation": "core_target_triage",
+  "params": {
+    "path": "D:\\Vibe Coding\\New Folder\\Splitwise.apk"
+  },
+  "result": {
+    "description": "An Android app",
+    "kind": "apk",
+    "next_steps": [
+      {
+        "tool": "android_package_show",
+        "why": "manifest, permissions, components and code"
+      },
+      {
+        "tool": "android_classes_find",
+        "why": "find classes by name"
+      }
+    ],
+    "plain_english": "Splitwise.apk is an Android app package.",
+    "recommended_toolsets": [
+      "core",
+      "android"
+    ],
+    "size": 139310823
+  },
+  "summary": "Splitwise.apk is an Android app package.",
+  "confidence": "inferred",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.6.1",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "detected_by_content",
+      "message": "the kind is detected from the first bytes and, to break ties, the file name"
+    }
+  ],
+  "coverage": {
+    "status": "unknown"
+  },
+  "locations": [],
+  "links": []
+}
